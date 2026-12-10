@@ -18,6 +18,7 @@ export function lightbox(options = {}) {
   let root = process.cwd()
   return {
     name: "lightbox",
+    apply: "serve",
     configResolved(config) {
       root = config.root
     },
