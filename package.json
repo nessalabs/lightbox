@@ -1,0 +1,24 @@
+{
+  "name": "@nessalabs/lightbox",
+  "version": "0.1.0",
+  "description": "Every state of a feature on one live page, for React + Vite apps, and a CLI that shoots them all for agents.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "private": true,
+  "bin": { "lightbox": "./bin/lightbox.mjs" },
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./vite": { "types": "./src/vite.d.ts", "default": "./src/vite.js" }
+  },
+  "files": ["bin", "src", "README.md"],
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "vite": ">=5",
+    "playwright": ">=1.40"
+  },
+  "peerDependenciesMeta": { "playwright": { "optional": true } },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
