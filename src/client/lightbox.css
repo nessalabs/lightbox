@@ -988,7 +988,34 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-panel[data-open] {
-  height: 280px;
+  position: relative;
+}
+
+.lb-panel-grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  z-index: 5;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.lb-panel-grip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  background: transparent;
+  transition: background 120ms;
+}
+
+.lb-panel-grip:hover::after,
+:root[data-lightbox-dragging="row"] .lb-panel-grip::after {
+  background: var(--lb-accent);
 }
 
 .lb-panel:not([data-open]) .lb-panel-tabs {
@@ -1701,6 +1728,11 @@ html.lb-sheet-mode #lightbox-root {
 :root[data-lightbox-dragging] * {
   cursor: col-resize !important;
   user-select: none !important;
+}
+
+:root[data-lightbox-dragging="row"],
+:root[data-lightbox-dragging="row"] * {
+  cursor: row-resize !important;
 }
 
 :root[data-lightbox-dragging] iframe {

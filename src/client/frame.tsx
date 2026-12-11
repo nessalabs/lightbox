@@ -494,7 +494,7 @@ function Drawn(props: FrameProps) {
     const from = liveWidth
     const zoom = latest.current.zoom ?? 1
     handle.setPointerCapture(pointer)
-    document.documentElement.dataset.lightboxDragging = ""
+    document.documentElement.dataset.lightboxDragging = "col"
     latest.current.onResizing?.(true)
     const move = (moved: PointerEvent) => {
       if (moved.pointerId !== pointer) return

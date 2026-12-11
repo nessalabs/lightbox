@@ -22,7 +22,7 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
 - **Workspace.** The features sidebar lists every state, step and cell of the
   open feature; click one to see it full size. The Lightbox logo (or
   `[`) hides and shows the sidebar; the bottom panel folds to its tabs (the
-  chevron at its right end, ⌘J or `]`); `\` hides or shows both. The chrome follows the app's dark or light
+  chevron at its right end, ⌘J or `]`) and resizes from its top edge; `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file. Hover one to outline everywhere it is drawn;

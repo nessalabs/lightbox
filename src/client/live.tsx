@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { Frame, componentBoxes, type Settled, type UsedComponent } from "./frame"
@@ -6,9 +6,41 @@ import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
 import type { Shown } from "./route"
-import { fitScale, tabs, typing, zoomLevels, type Tab, type Workspace, type WorkspaceEvent } from "./workspace"
+import { fitScale, opened, tabs, typing, zoomLevels, type Tab, type Workspace, type WorkspaceEvent } from "./workspace"
 
 const stagePad = 40
+
+/**
+ * Dragging the panel's top edge. Like the frame's edge, the grip captures the
+ * pointer so a release anywhere ends it, and the panel never grows past the
+ * window less room for the bars and some canvas.
+ */
+function dragPanel(event: ReactPointerEvent<HTMLDivElement>, from: number, act: (event: WorkspaceEvent) => void) {
+  if (event.button !== 0) return
+  event.preventDefault()
+  const grip = event.currentTarget
+  const pointer = event.pointerId
+  const startY = event.clientY
+  grip.setPointerCapture(pointer)
+  document.documentElement.dataset.lightboxDragging = "row"
+  const move = (moved: PointerEvent) => {
+    if (moved.pointerId !== pointer) return
+    act({ kind: "panel-height", height: Math.min(innerHeight - 220, from - (moved.clientY - startY)) })
+  }
+  const end = (ended: PointerEvent) => {
+    if (ended.pointerId !== pointer) return
+    grip.removeEventListener("pointermove", move)
+    grip.removeEventListener("pointerup", end)
+    grip.removeEventListener("pointercancel", end)
+    grip.removeEventListener("lostpointercapture", end)
+    if (grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer)
+    delete document.documentElement.dataset.lightboxDragging
+  }
+  grip.addEventListener("pointermove", move)
+  grip.addEventListener("pointerup", end)
+  grip.addEventListener("pointercancel", end)
+  grip.addEventListener("lostpointercapture", end)
+}
 
 const speeds = [1, 0.5, 0.25, 0.1] as const
 type Speed = (typeof speeds)[number]
@@ -267,7 +299,18 @@ export function Live({
           </div>
         </div>
         {(
-          <section className="lb-panel" aria-label="Details" data-open={workspace.panel || undefined}>
+          <section className="lb-panel" aria-label="Details" data-open={workspace.panel || undefined} style={workspace.panel ? { height: workspace.height } : undefined}>
+            {workspace.panel ? (
+              <div
+                className="lb-panel-grip"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Drag to resize the panel"
+                title="Drag to resize, double-click to reset"
+                onPointerDown={(event) => dragPanel(event, workspace.height, act)}
+                onDoubleClick={() => act({ kind: "panel-height", height: opened.height })}
+              />
+            ) : null}
             <div className="lb-panel-tabs" role="tablist">
               {tabs.map((tab) => (
                 <button key={tab} type="button" role="tab" aria-selected={workspace.panel && workspace.tab === tab} onClick={() => act(workspace.panel && workspace.tab === tab ? { kind: "toggle-panel" } : { kind: "tab", tab })}>

@@ -9,6 +9,8 @@
  *     closes both when either is open, else opens both, the way a design tool
  *     hides its UI.
  *   tab: which of the bottom panel's tabs shows. Picking a tab opens the panel.
+ *   height: the bottom panel's height in px, whole and within `panelHeights`;
+ *     panel-height sets it and nothing else.
  *   zoom: "fit" (scale to the room, never above 100%) or one of `zoomLevels`.
  *     zoom-in / zoom-out move from the scale on screen to the next level, so
  *     stepping out of "fit" lands on a real level, never between two.
@@ -25,6 +27,7 @@ export interface Workspace {
   readonly panel: boolean
   readonly tab: Tab
   readonly zoom: Zoom
+  readonly height: number
 }
 
 export type WorkspaceEvent =
@@ -35,10 +38,18 @@ export type WorkspaceEvent =
   | { readonly kind: "zoom"; readonly zoom: Zoom }
   | { readonly kind: "zoom-in"; readonly from: number }
   | { readonly kind: "zoom-out"; readonly from: number }
+  | { readonly kind: "panel-height"; readonly height: number }
 
 export const zoomLevels: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2]
 
-export const opened: Workspace = { left: true, panel: true, tab: "layers", zoom: "fit" }
+/** The bottom panel's least and greatest height, in px. */
+export const panelHeights = { min: 120, max: 900 } as const
+
+export const opened: Workspace = { left: true, panel: true, tab: "layers", zoom: "fit", height: 280 }
+
+/** A height the panel can take, or undefined for one that is not a number. */
+const panelHeight = (height: unknown): number | undefined =>
+  typeof height === "number" && Number.isFinite(height) ? Math.round(Math.min(panelHeights.max, Math.max(panelHeights.min, height))) : undefined
 
 const isTab = (tab: unknown): tab is Tab => (tabs as readonly unknown[]).includes(tab)
 
@@ -66,6 +77,10 @@ export function step(was: Workspace, event: WorkspaceEvent): Workspace {
       const level = [...zoomLevels].reverse().find((each) => each < event.from - 1e-6)
       return level === undefined || level === was.zoom ? was : { ...was, zoom: level }
     }
+    case "panel-height": {
+      const height = panelHeight(event.height)
+      return height === undefined || height === was.height ? was : { ...was, height }
+    }
   }
 }
 
@@ -91,6 +106,7 @@ export function restore(raw: string | null | undefined): Workspace {
     panel: typeof stored.panel === "boolean" ? stored.panel : opened.panel,
     tab: isTab(stored.tab) ? stored.tab : opened.tab,
     zoom: stored.zoom === "fit" || isLevel(stored.zoom) ? stored.zoom : opened.zoom,
+    height: panelHeight(stored.height) ?? opened.height,
   }
 }
 

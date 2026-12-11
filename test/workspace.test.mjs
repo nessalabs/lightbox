@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { fitScale, opened, restore, save, step, tabs, zoomLevels } from "../src/client/workspace.ts"
+import { fitScale, opened, panelHeights, restore, save, step, tabs, zoomLevels } from "../src/client/workspace.ts"
 
 const froms = [0.1, 0.25, 0.4, 0.5, 1, 1.2, 2, 3]
 const alphabet = [
@@ -14,13 +14,18 @@ const alphabet = [
   { kind: "zoom", zoom: 1 },
   { kind: "zoom", zoom: 0.5 },
   { kind: "zoom", zoom: 0.33 },
+  { kind: "panel-height", height: 40 },
+  { kind: "panel-height", height: 412.6 },
+  { kind: "panel-height", height: 5000 },
+  { kind: "panel-height", height: Number.NaN },
   ...froms.flatMap((from) => [
     { kind: "zoom-in", from },
     { kind: "zoom-out", from },
   ]),
 ]
 const valid = (workspace) =>
-  typeof workspace.left === "boolean" && typeof workspace.panel === "boolean" && tabs.includes(workspace.tab) && (workspace.zoom === "fit" || zoomLevels.includes(workspace.zoom))
+  typeof workspace.left === "boolean" && typeof workspace.panel === "boolean" && tabs.includes(workspace.tab) && (workspace.zoom === "fit" || zoomLevels.includes(workspace.zoom)) &&
+  Number.isInteger(workspace.height) && workspace.height >= panelHeights.min && workspace.height <= panelHeights.max
 
 function* sequences(length) {
   if (length === 0) return yield []
@@ -72,7 +77,13 @@ test("every event sequence up to length 4 keeps the workspace's rules", () => {
             if (workspace !== was) assert.ok(workspace.zoom < event.from, "zooming out shrinks")
             else assert.ok(event.from <= zoomLevels[0] + 1e-6 || was.zoom === [...zoomLevels].reverse().find((each) => each < event.from), "stops only at the bottom")
             break
+          case "panel-height":
+            if (Number.isNaN(event.height)) assert.equal(workspace, was, "a height that is not a number changes nothing")
+            else assert.equal(workspace.height, Math.round(Math.min(panelHeights.max, Math.max(panelHeights.min, event.height))), "the height is clamped and whole")
+            assert.deepEqual({ ...workspace, height: 0 }, { ...was, height: 0 }, "the height moves nothing else")
+            break
         }
+        if (event.kind !== "panel-height") assert.equal(workspace.height, was.height, "only panel-height moves the height")
         if (event.kind !== "zoom" && event.kind !== "zoom-in" && event.kind !== "zoom-out") assert.equal(workspace.zoom, was.zoom, "panels never move the zoom")
         else {
           assert.equal(workspace.left, was.left, "zoom never moves the panels")
@@ -91,7 +102,9 @@ test("anything stored restores to a valid workspace", () => {
   for (const raw of [null, undefined, "", "{", "null", "[]", "42", '{"left":"yes"}', '{"zoom":0.3}', '{"zoom":"fill"}', '{"left":false,"panel":false,"zoom":2}', '{"tab":"x"}']) {
     assert.ok(valid(restore(raw)), String(raw))
   }
-  assert.deepEqual(restore('{"left":false,"panel":true,"tab":"checks","zoom":0.5}'), { left: false, panel: true, tab: "checks", zoom: 0.5 })
+  assert.deepEqual(restore('{"left":false,"panel":true,"tab":"checks","zoom":0.5}'), { left: false, panel: true, tab: "checks", zoom: 0.5, height: opened.height })
+  assert.equal(restore('{"height":9999}').height, panelHeights.max)
+  assert.equal(restore('{"height":"tall"}').height, opened.height)
   assert.deepEqual(restore("{"), opened)
 })
 
