@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
-import { Frame, type Settled } from "./frame"
+import { Frame, componentBoxes, type Settled, type UsedComponent } from "./frame"
 import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
@@ -55,6 +55,14 @@ export function Live({
   const [layers, setLayers] = useState<Layers>()
   const [before, setBefore] = useState<Layers>()
   const [lit, setLit] = useState<number>()
+  const [picked, setPicked] = useState<UsedComponent>()
+  const [peeked, setPeeked] = useState<UsedComponent>()
+  const same = (a?: UsedComponent, b?: UsedComponent) => !!a && !!b && a.name === b.name && a.file === b.file
+  const marked = peeked ?? picked
+  useEffect(() => {
+    setPicked(undefined)
+    setPeeked(undefined)
+  }, [state.id, round])
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState("")
   const [speed, setSpeed] = useState<Speed>(1)
@@ -233,6 +241,7 @@ export function Live({
                 }}
               />
               {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={root.current} board={board.current} scale={scale} /> : null}
+              {marked && lit === undefined ? <Marks used={marked} root={root.current} board={board.current} scale={scale} /> : null}
             </div>
           </div>
         </div>
@@ -380,8 +389,18 @@ export function Live({
                   <ul className="lb-components">
                     {result.components.filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase())).map((used) => (
                       <li key={used.name + used.file}>
-                        <code>{used.name}</code>
-                        <span className="lb-muted">{used.file.replace(/^\//, "")}</span>
+                        <button
+                          type="button"
+                          className="lb-component"
+                          aria-pressed={same(picked, used)}
+                          title={same(picked, used) ? "Click to stop marking it" : "Click to mark it on the canvas"}
+                          onPointerEnter={() => setPeeked(used)}
+                          onPointerLeave={() => setPeeked(undefined)}
+                          onClick={() => setPicked(same(picked, used) ? undefined : used)}
+                        >
+                          <code>{used.name}</code>
+                          <span className="lb-muted">{used.file.replace(/^\//, "")}</span>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -514,6 +533,47 @@ function Outline({ layer, root, board, scale }: { layer?: Layer; root: HTMLEleme
     >
       <span style={{ transform: `scale(${1 / scale})`, transformOrigin: "0 100%" }}>{layer.name}</span>
     </div>
+  )
+}
+
+/**
+ * Every place one component is drawn, outlined on the board. Boxes come from
+ * the state's own document; a whole page's are offset by its iframe and are
+ * already in the page's unscaled pixels.
+ */
+function Marks({ used, root, board, scale }: { used: UsedComponent; root: HTMLElement | null; board: HTMLElement | null; scale: number }) {
+  if (!root || !board) return null
+  const frame = root.ownerDocument === document ? null : root.ownerDocument.defaultView?.frameElement
+  const holder = board.getBoundingClientRect()
+  const outer = frame?.getBoundingClientRect()
+  const boxes = componentBoxes(root, used).map((box) =>
+    outer
+      ? { x: (outer.x - holder.x) / scale + box.x, y: (outer.y - holder.y) / scale + box.y, width: box.width, height: box.height }
+      : { x: (box.x - holder.x) / scale, y: (box.y - holder.y) / scale, width: box.width / scale, height: box.height / scale },
+  )
+  if (boxes.length === 0)
+    return (
+      <div className="lb-marks-none" style={{ transform: `scale(${1 / scale})`, transformOrigin: "0 0" }}>
+        {used.name} draws nothing visible here
+      </div>
+    )
+  return (
+    <>
+      {boxes.map((box, index) => (
+        <div
+          key={index}
+          className="lb-outline lb-outline-component"
+          style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height }}
+        >
+          {index === 0 ? (
+            <span style={{ transform: `scale(${1 / scale})`, transformOrigin: "0 100%" }}>
+              {used.name}
+              {boxes.length > 1 ? ` ×${boxes.length}` : ""}
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </>
   )
 }
 

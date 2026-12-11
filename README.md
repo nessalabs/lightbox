@@ -25,7 +25,8 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   chevron at its right end, ⌘J or `]`); `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
 - **Components.** The app's own components a state renders, whole pages
-  included, each with its file.
+  included, each with its file. Hover one to outline everywhere it is drawn;
+  click it to keep the outline.
 - **Layers.** What a state is built from, bottom to top, with an exploded view
   (hover one to outline it on the canvas), and what is wrong with it: a cover that lets what it hides show through, a
   panel that spills past the edge, two surfaces tied on z-index. Each flow step

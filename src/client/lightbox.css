@@ -1110,12 +1110,30 @@ html.lb-sheet-mode #lightbox-root {
 
 .lb-components li {
   display: flex;
+}
+
+.lb-app .lb-component {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   padding: 8px 10px;
   border: 1px solid var(--lb-line);
   border-radius: 8px;
   background: var(--lb-bg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lb-app .lb-component:hover {
+  border-color: var(--lb-line-strong);
+}
+
+.lb-app .lb-component[aria-pressed="true"] {
+  border-color: var(--lb-accent);
+  box-shadow: inset 0 0 0 1px var(--lb-accent);
 }
 
 .lb-components code {
@@ -1389,6 +1407,24 @@ html.lb-sheet-mode #lightbox-root {
   color: #fff;
   font: 500 11px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
+}
+
+.lb-outline-component {
+  outline-style: dashed;
+}
+
+.lb-marks-none {
+  position: absolute;
+  left: 0;
+  top: -28px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--lb-panel);
+  color: var(--lb-muted);
+  font: 500 11px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 10;
 }
 
 .lb-section-head {

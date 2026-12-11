@@ -54,6 +54,7 @@ type Fiber = {
   elementType: unknown
   child: Fiber | null
   sibling: Fiber | null
+  stateNode?: unknown
 }
 
 export interface UsedComponent {
@@ -103,6 +104,56 @@ export function pageComponents(page: Document, ignore: Setup["ignoreComponents"]
     if (root) return walkComponents(root.child, ignore, view.__lightboxOwn)
   }
   return []
+}
+
+/** Where a state's tree starts and whose registry names its components: the page's own root for a whole page, the canvas otherwise. */
+function treeOf(root: HTMLElement): { start: Fiber | null; registry?: Map<unknown, [string, string]> } {
+  const page = root.ownerDocument
+  if (page === document) return { start: fiberOf(root)?.child ?? null, registry: window.__lightboxOwn }
+  const view = page.defaultView as (Window & { __lightboxOwn?: Map<unknown, [string, string]> }) | null
+  for (const element of [page.body, ...Array.from(page.body.querySelectorAll(":scope > *, :scope > * > *"))]) {
+    const key = Object.keys(element).find((name) => name.startsWith("__reactContainer$"))
+    const container = key ? (element as unknown as Record<string, Fiber>)[key] : undefined
+    if (container) return { start: container.child, registry: view?.__lightboxOwn }
+  }
+  return { start: null }
+}
+
+/**
+ * Where each instance of one component sits on screen, in its own document's
+ * viewport: the union of the outermost elements it renders. An instance that
+ * draws nothing visible is left out.
+ */
+export function componentBoxes(root: HTMLElement, used: UsedComponent): DOMRect[] {
+  const { start, registry } = treeOf(root)
+  const view = root.ownerDocument.defaultView
+  const boxes: DOMRect[] = []
+  const hosts = (fiber: Fiber | null, into: Element[]) => {
+    for (let at = fiber; at; at = at.sibling) {
+      if (view && at.stateNode instanceof view.Element) into.push(at.stateNode)
+      else hosts(at.child, into)
+    }
+  }
+  const walk = (fiber: Fiber | null) => {
+    for (let at = fiber; at; at = at.sibling) {
+      const own = ownOf(at.elementType, registry) ?? ownOf(at.type, registry)
+      if (own && own[0] === used.name && own[1] === used.file) {
+        const elements: Element[] = []
+        hosts(at.child, elements)
+        const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+        if (rects.length > 0) {
+          const left = Math.min(...rects.map((rect) => rect.left))
+          const top = Math.min(...rects.map((rect) => rect.top))
+          const right = Math.max(...rects.map((rect) => rect.right))
+          const bottom = Math.max(...rects.map((rect) => rect.bottom))
+          boxes.push(new DOMRect(left, top, right - left, bottom - top))
+        }
+      }
+      walk(at.child)
+    }
+  }
+  walk(start)
+  return boxes
 }
 
 function walkComponents(start: Fiber | null, ignore: Setup["ignoreComponents"] = [], registry?: Map<unknown, [string, string]>): UsedComponent[] {
