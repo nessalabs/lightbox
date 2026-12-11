@@ -343,7 +343,7 @@ export function Live({
                   hovered={hovered}
                   selected={selected}
                   hover={setHovered}
-                  select={(element) => setSelected(element && element === selected ? undefined : element)}
+                  select={(element, keep) => setSelected(keep ? (element ?? selected) : element && element === selected ? undefined : element)}
                 />
               ) : null}
             </div>
@@ -762,7 +762,8 @@ function Inspector({
   hovered?: Element
   selected?: Element
   hover: (element?: Element) => void
-  select: (element?: Element) => void
+  /** `keep`: move the selection there even when it is the selected one (⌘-click), never clearing it. */
+  select: (element: Element | undefined, keep: boolean) => void
 }) {
   const sheet = useRef<HTMLDivElement>(null)
   const under = (x: number, y: number): Element | undefined => {
@@ -823,7 +824,7 @@ function Inspector({
           if (element !== hovered) hover(element)
         }}
         onPointerLeave={() => hover(undefined)}
-        onClick={(event) => select(under(event.clientX, event.clientY))}
+        onClick={(event) => select(under(event.clientX, event.clientY), event.metaKey || event.ctrlKey)}
       />
       {hoverParts ? (
         <>
@@ -891,7 +892,7 @@ function Inspector({
               {cardOf.style.fontSize} / {cardOf.style.fontWeight}
             </dd>
           </dl>
-          <p className="lb-muted lb-inspect-hint">{shownSelected ? "Hover another to measure. ↑ ↓ parent or child, Esc clears." : "Click to select it."}</p>
+          <p className="lb-muted lb-inspect-hint">{shownSelected ? "Hover another to measure, click or ⌘-click it to select it instead. ↑ ↓ parent or child, Esc clears." : "Click to select it."}</p>
         </div>,
         board.closest(".lb-stage-wrap")!,
       ) : null}
