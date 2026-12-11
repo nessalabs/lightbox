@@ -30,6 +30,12 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   Hover a frame and press **Open** (or double-click its caption) to open
   it live. A drag moves only that frame, a frame at a time, and nothing
   re-renders until you let go, so pages with many frames stay smooth.
+- **Breakpoints.** The live bar reads the app's own stylesheets (never
+  Lightbox's) for the widths its media queries test, shows which range the
+  current width is in (say `768–1023`), and draws the state at any of them
+  from that menu. Media queries follow the window, so they change whole
+  pages; container query widths are counted but not offered, since they
+  follow each container's own width.
 - **Inspect** (`I`, or the arrow button in the live bar). Hover anything in
   a state to see its margin (orange), padding (green), content box (blue),
   size and the component that drew it; click to select it, then hover

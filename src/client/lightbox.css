@@ -2069,3 +2069,10 @@ html.lb-sheet-mode #lightbox-root {
   background: var(--lb-accent);
   color: #fff;
 }
+
+.lb-breakpoint {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}

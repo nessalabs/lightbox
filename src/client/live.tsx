@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { Frame, componentBoxes, componentInstances, ownerOf, type Settled, type UsedComponent } from "./frame"
+import { between, readBreakpoints, type Breakpoint } from "./breakpoints"
 import { gaps, grow, negate, px, type Rect, type Sides } from "./inspect"
 import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
@@ -45,6 +46,12 @@ function dragPanel(event: ReactPointerEvent<HTMLDivElement>, from: number, act: 
 }
 
 const speeds = [1, 0.5, 0.25, 0.1] as const
+
+/** Which breakpoint range a width sits in, as the breakpoints menu's label. */
+function rangeLabel(breakpoints: readonly Breakpoint[], width: number): string {
+  const { from, to } = between(breakpoints, width)
+  return from && to ? `${from.width}–${to.width - 1}` : from ? `≥ ${from.width}` : to ? `< ${to.width}` : "Breakpoints"
+}
 type Speed = (typeof speeds)[number]
 
 /** The motion running inside a state: every animation and transition under its root, in whichever document the state lives. */
@@ -341,6 +348,14 @@ export function Live({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, workspace.panel, workspace.tab])
   const listed = result ? result.components.filter((used) => !insideScope || insideScope.has(used.name + used.file)) : []
+  // The app's breakpoints, read from the state's own document once it is drawn.
+  const [breakpoints, setBreakpoints] = useState<Breakpoint[]>()
+  useEffect(() => {
+    const at = root.current
+    setBreakpoints(result && at?.isConnected ? readBreakpoints(at.ownerDocument) : undefined)
+  }, [result])
+  const media = breakpoints?.filter((each) => each.kind === "media") ?? []
+  const containers = breakpoints?.filter((each) => each.kind === "container").length ?? 0
   const countOf = (used: UsedComponent) => drawnCounts?.get(used.name + used.file)
   return (
     <div className="lb-live">
@@ -386,6 +401,24 @@ export function Live({
               </button>
             ))}
           </div>
+          {media.length > 0 ? (
+            <Menu label={rangeLabel(media, shownWidth)} title="The app's breakpoints: the widths where its media queries change. Pick one to draw the state there.">
+              <MenuLabel>Breakpoints in the app's CSS</MenuLabel>
+              {media.map((each) => (
+                <MenuItem key={each.width} kind="radio" checked={shownWidth === each.width} onPick={() => setWidth(each.width)}>
+                  <span className="lb-breakpoint" title={each.said}>
+                    {each.width} px
+                  </span>
+                </MenuItem>
+              ))}
+              {!state.page ? <MenuLabel>Media queries follow the window, so only whole-page states change at these widths.</MenuLabel> : null}
+              {containers > 0 ? (
+                <MenuLabel>
+                  Also {containers} container query width{containers > 1 ? "s" : ""}, which follow each container's own width.
+                </MenuLabel>
+              ) : null}
+            </Menu>
+          ) : null}
           {scope ? (
             <button type="button" className="lb-scope-chip" title="Show everything again (Esc)" onClick={() => setScope(undefined)}>
               Inside <b>{ownerOf(scope)?.name ?? `<${scope.tagName.toLowerCase()}>`}</b>
