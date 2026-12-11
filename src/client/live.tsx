@@ -75,7 +75,10 @@ export function Live({
   const family = siblings(feature, state)
   const at = family.indexOf(state)
   const stepPart = state.part?.kind === "step" ? state.part : undefined
-  const scale = workspace.zoom === "fit" ? fitScale(content, room) : workspace.zoom
+  const [held, setHeld] = useState<number>()
+  const fitted = workspace.zoom === "fit" ? fitScale(content, room) : workspace.zoom
+  // While the frame's edge is dragged the zoom holds still, so the edge stays under the pointer; fit catches up on release.
+  const scale = held ?? fitted
   useEffect(() => {
     const element = stage.current
     if (!element) return
@@ -222,6 +225,7 @@ export function Live({
                 layers
                 caption={null}
                 zoom={scale}
+                onResizing={(resizing) => setHeld(resizing ? scale : undefined)}
                 onRoot={(element) => (root.current = element)}
                 onSettled={(settled) => {
                   setResult(settled)

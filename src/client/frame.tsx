@@ -177,6 +177,8 @@ export interface FrameProps {
   scale?: number
   /** The zoom the frame is shown at, so dragging its edge follows the pointer. */
   zoom?: number
+  /** Told when a drag of the frame's edge starts and ends. */
+  onResizing?: (resizing: boolean) => void
 }
 
 /**
@@ -425,17 +427,42 @@ function Drawn(props: FrameProps) {
     return () => observer.disconnect()
   }, [resizable])
 
+  /**
+   * Dragging the edge. The handle captures the pointer, so the drag keeps
+   * every move and its release even over a whole-page iframe or outside the
+   * window, and it ends on release, cancel or a lost capture, whichever
+   * comes first. The zoom is the one at the start: the live view holds its
+   * zoom still while the edge moves.
+   */
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const handle = event.currentTarget
+    const pointer = event.pointerId
     const startX = event.clientX
     const from = liveWidth
     const zoom = latest.current.zoom ?? 1
-    const move = (moved: PointerEvent) => setLiveWidth(Math.max(200, Math.round(from + (moved.clientX - startX) / zoom)))
-    const up = () => {
-      window.removeEventListener("pointermove", move)
-      window.removeEventListener("pointerup", up)
+    handle.setPointerCapture(pointer)
+    document.documentElement.dataset.lightboxDragging = ""
+    latest.current.onResizing?.(true)
+    const move = (moved: PointerEvent) => {
+      if (moved.pointerId !== pointer) return
+      setLiveWidth(Math.max(200, Math.round(from + (moved.clientX - startX) / zoom)))
     }
-    window.addEventListener("pointermove", move)
-    window.addEventListener("pointerup", up)
+    const end = (ended: PointerEvent) => {
+      if (ended.pointerId !== pointer) return
+      handle.removeEventListener("pointermove", move)
+      handle.removeEventListener("pointerup", end)
+      handle.removeEventListener("pointercancel", end)
+      handle.removeEventListener("lostpointercapture", end)
+      if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer)
+      delete document.documentElement.dataset.lightboxDragging
+      latest.current.onResizing?.(false)
+    }
+    handle.addEventListener("pointermove", move)
+    handle.addEventListener("pointerup", end)
+    handle.addEventListener("pointercancel", end)
+    handle.addEventListener("lostpointercapture", end)
   }
 
   useEffect(() => setLiveWidth(width), [width])

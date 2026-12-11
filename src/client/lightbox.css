@@ -1658,3 +1658,15 @@ html.lb-sheet-mode #lightbox-root {
   flex: none;
   color: var(--lb-accent);
 }
+
+/* While a frame's edge is dragged, nothing under the pointer takes it: not a
+   whole-page iframe, not a hover style. */
+:root[data-lightbox-dragging],
+:root[data-lightbox-dragging] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+:root[data-lightbox-dragging] iframe {
+  pointer-events: none !important;
+}
