@@ -81,24 +81,39 @@ html.lb-sheet-mode #lightbox-root {
 .lb-top {
   height: 44px;
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 360px) 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 0 10px;
   border-bottom: 1px solid var(--lb-line);
   background: var(--lb-panel);
 }
 
-.lb-brand {
+.lb-top-start {
+  display: flex;
+  align-items: center;
+}
+
+.lb-app .lb-brand {
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-right: 12px;
+  padding: 0 8px 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
   font-size: 13px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--lb-ink);
   text-decoration: none;
+}
+
+.lb-app .lb-brand:hover {
+  background: var(--lb-hover);
 }
 
 .lb-brand svg {
@@ -110,7 +125,7 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-search {
-  width: 300px;
+  width: 100%;
   height: 28px;
   display: flex;
   align-items: center;
@@ -148,7 +163,7 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-top-end {
-  margin-left: auto;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -965,12 +980,19 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-panel {
-  height: 280px;
   flex: none;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--lb-line);
   background: var(--lb-panel);
+}
+
+.lb-panel[data-open] {
+  height: 280px;
+}
+
+.lb-panel:not([data-open]) .lb-panel-tabs {
+  border-bottom: 0;
 }
 
 .lb-panel-tabs {
@@ -1219,30 +1241,8 @@ html.lb-sheet-mode #lightbox-root {
   color: var(--lb-muted);
 }
 
-.lb-coverage-link {
-  height: 32px;
-  margin: 0 2px 8px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 10px;
-  border: 1px solid var(--lb-line);
-  border-radius: 8px;
-  background: var(--lb-panel);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--lb-ink-soft);
-  cursor: pointer;
-}
 
-.lb-coverage-link:hover {
-  background: var(--lb-hover);
-}
 
-.lb-coverage-link[aria-current="page"] {
-  border-color: var(--lb-accent);
-  color: var(--lb-accent);
-}
 
 .lb-meter {
   flex: 1;

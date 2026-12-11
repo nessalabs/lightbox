@@ -253,11 +253,11 @@ export function Live({
             </button>
           </div>
         </div>
-        {workspace.panel ? (
-          <section className="lb-panel" aria-label="Details">
+        {(
+          <section className="lb-panel" aria-label="Details" data-open={workspace.panel || undefined}>
             <div className="lb-panel-tabs" role="tablist">
               {tabs.map((tab) => (
-                <button key={tab} type="button" role="tab" aria-selected={workspace.tab === tab} onClick={() => act({ kind: "tab", tab })}>
+                <button key={tab} type="button" role="tab" aria-selected={workspace.panel && workspace.tab === tab} onClick={() => act(workspace.panel && workspace.tab === tab ? { kind: "toggle-panel" } : { kind: "tab", tab })}>
                   {tabNames[tab]}
                   {tab === "layers" && layers ? <span className="lb-count">{layers.layers.length}</span> : null}
                   {tab === "layers" && layers && layers.issues.length > 0 ? <i className="lb-dot" data-tone="bad" /> : null}
@@ -265,13 +265,13 @@ export function Live({
                   {tab === "checks" && result ? <span className="lb-count">{result.checks.length}</span> : null}
                 </button>
               ))}
-              <button type="button" className="lb-icon-button lb-icon-small lb-panel-close" aria-label="Hide details panel" title="Hide details panel (])" onClick={() => act({ kind: "toggle-panel" })}>
+              <button type="button" className="lb-icon-button lb-icon-small lb-panel-close" aria-label={workspace.panel ? "Hide panel" : "Show panel"} title={workspace.panel ? "Hide panel (])" : "Show panel (])"} onClick={() => act({ kind: "toggle-panel" })}>
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                  <path d="M4 4l8 8M12 4l-8 8" />
+                  <path d={workspace.panel ? "M4 6l4 4 4-4" : "M4 10l4-4 4 4"} />
                 </svg>
               </button>
             </div>
-            <div className="lb-panel-body" role="tabpanel">
+            {workspace.panel ? <div className="lb-panel-body" role="tabpanel">
               {workspace.tab === "layers" ? (
                 !layers ? (
                   <p className="lb-muted lb-panel-empty">Layers are read once the state settles.</p>
@@ -446,9 +446,9 @@ export function Live({
                   </dd>
                 </dl>
               )}
-            </div>
+            </div> : null}
           </section>
-        ) : null}
+        )}
       </div>
     </div>
   )

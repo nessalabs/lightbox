@@ -171,7 +171,7 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
         allWidths={[...new Set(features.flatMap((each) => each.states.flatMap((one) => one.widths)))].sort((a, b) => a - b)}
       />
       <div className="lb-body">
-        {workspace.left ? <Sidebar features={features} shown={shown} go={go} current={feature?.id} inventory={setup.inventory} /> : null}
+        {workspace.left ? <Sidebar features={features} shown={shown} go={go} current={feature?.id} /> : null}
         <main className="lb-main" ref={mainRef} data-lightbox-scroller>
           {errors.length > 0 ? (
             <div className="lb-load-errors">

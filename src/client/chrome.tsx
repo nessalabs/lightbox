@@ -1,34 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import type { Inventory } from "../index"
-import { coverage, type Entry, type Loaded } from "./model"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { Entry, Loaded } from "./model"
 import type { Shown } from "./route"
 import { Menu, MenuItem, MenuLabel } from "./menu"
 import type { Workspace, WorkspaceEvent } from "./workspace"
-
-export function PanelIcon({ side }: { side: "left" | "bottom" }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
-      <path d={side === "left" ? "M6 2.75v10.5" : "M1.75 9.5h12.5"} />
-    </svg>
-  )
-}
-
-export function PanelToggle({ side, open, act }: { side: "left" | "bottom"; open: boolean; act: (event: WorkspaceEvent) => void }) {
-  const what = side === "left" ? "features" : "details panel"
-  return (
-    <button
-      type="button"
-      className="lb-icon-button"
-      aria-pressed={open}
-      aria-label={`${open ? "Hide" : "Show"} ${what}`}
-      title={`${open ? "Hide" : "Show"} ${what} (${side === "left" ? "[" : "]"})`}
-      onClick={() => act({ kind: side === "left" ? "toggle-left" : "toggle-panel" })}
-    >
-      <PanelIcon side={side} />
-    </button>
-  )
-}
 
 export function TopBar({
   shown,
@@ -66,8 +40,15 @@ export function TopBar({
   const view = shown.route.view
   return (
     <header className="lb-top">
-      <PanelToggle side="left" open={workspace.left} act={act} />
-      <a className="lb-brand" href={location.pathname}>
+      <div className="lb-top-start">
+        <button
+          type="button"
+          className="lb-brand"
+          aria-expanded={workspace.left}
+          aria-label={workspace.left ? "Hide sidebar" : "Show sidebar"}
+          title={workspace.left ? "Hide sidebar ([)" : "Show sidebar ([)"}
+          onClick={() => act({ kind: "toggle-left" })}
+        >
         <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">
           <rect x="1" y="1" width="20" height="20" rx="5" fill="currentColor" />
           <rect x="5" y="5" width="5" height="5" rx="1" fill="#fff" />
@@ -75,8 +56,9 @@ export function TopBar({
           <rect x="5" y="12" width="5" height="5" rx="1" fill="#fff" opacity="0.55" />
           <rect x="12" y="12" width="5" height="5" rx="1" fill="#fff" opacity="0.3" />
         </svg>
-        Lightbox
-      </a>
+          {workspace.left ? <span>Lightbox</span> : null}
+        </button>
+      </div>
       <label className="lb-search">
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
           <circle cx="6" cy="6" r="4.25" />
@@ -115,7 +97,6 @@ export function TopBar({
             ))}
           </div>
         ) : null}
-        {view === "state" ? <PanelToggle side="bottom" open={workspace.panel} act={act} /> : null}
       </div>
     </header>
   )
@@ -186,13 +167,11 @@ export function Sidebar({
   shown,
   go,
   current,
-  inventory,
 }: {
   features: readonly Loaded[]
   shown: Shown
   go: (next: Partial<Shown>) => void
   current?: string
-  inventory?: Inventory
 }) {
   const [byTag, setByTag] = useState(shown.route.view === "tag")
   const query = shown.query.trim().toLowerCase()
@@ -203,8 +182,6 @@ export function Sidebar({
     feature.states.some((state) => state.name.toLowerCase().includes(query) || state.tags.some((tag) => tag.toLowerCase().includes(query)))
   const shownFeatures = features.filter(matches)
   const tags = [...new Set(shownFeatures.flatMap((feature) => feature.states.flatMap((state) => state.tags)))].sort()
-  const covered = useMemo(() => coverage(features, inventory), [features, inventory])
-  const percent = covered.expected === 0 ? 100 : Math.floor((covered.mapped / covered.expected) * 100)
   const openState = shown.route.view === "state" ? shown.route.state : undefined
   const renderNode = (node: Node, depth: number): ReactNode => (
     <div key={node.name || "root"} className="lb-group">
@@ -285,18 +262,6 @@ export function Sidebar({
   )
   return (
     <nav className="lb-side" aria-label="Features">
-      <button
-        type="button"
-        className="lb-coverage-link"
-        aria-current={shown.route.view === "coverage" ? "page" : undefined}
-        onClick={() => go({ route: { view: "coverage" } })}
-      >
-        <span>Coverage</span>
-        <span className="lb-meter" aria-hidden="true">
-          <i style={{ transform: `scaleX(${percent / 100})` }} />
-        </span>
-        <span className="lb-count">{percent}%</span>
-      </button>
       <div className="lb-segmented lb-side-switch" role="radiogroup" aria-label="Group by">
         <button type="button" role="radio" aria-checked={!byTag} onClick={() => setByTag(false)}>
           Features

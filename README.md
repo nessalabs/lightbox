@@ -20,8 +20,9 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   animations, transitions and Web Animations; motion a script drives frame by
   frame keeps its own pace). Every view has a URL.
 - **Workspace.** The features sidebar lists every state, step and cell of the
-  open feature; click one to see it full size. The sidebar (`[`) and the
-  details panel (`]`) each hide and show; `\` hides or shows both. The chrome follows the app's dark or light
+  open feature; click one to see it full size. The Lightbox logo (or
+  `[`) hides and shows the sidebar; the bottom panel folds to its tabs (click
+  a tab or press `]`); `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file.
