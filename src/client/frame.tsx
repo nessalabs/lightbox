@@ -1,4 +1,4 @@
-import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { Component, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Feature, Setup } from "../index"
 import { interactions } from "./interact"
 import { readLayers, type Layers } from "./layers"
@@ -185,12 +185,15 @@ export function Frame(props: FrameProps) {
       setSlot(null)
     }
   }, [wantsSlot])
-  const handle = useMemo<Handle>(() => ({ id: props.state.id, width: props.width, theme: props.theme }), [props.state.id, props.width, props.theme])
-  useLayoutEffect(() => {
-    open(handle)
-    return () => close(handle)
-  }, [handle])
   const drawing = near && (props.state.page === undefined || slot !== null)
+  // While it waits for the viewport or a page slot a frame still owes a
+  // result, under a handle of its own; once drawing, the run owns its handle.
+  useLayoutEffect(() => {
+    if (drawing) return
+    const waiting: Handle = { id: props.state.id, width: props.width, theme: props.theme }
+    open(waiting)
+    return () => close(waiting)
+  }, [drawing, props.state.id, props.width, props.theme])
   const height = props.state.page?.height
   const scale = props.state.page && props.scale && props.scale < 1 ? props.scale : undefined
   return (
@@ -202,7 +205,7 @@ export function Frame(props: FrameProps) {
       data-lightbox-status={drawing ? undefined : "waiting"}
     >
       {drawing ? (
-        <Drawn key={`${props.width}@${props.theme}`} {...props} scale={scale} handle={handle} />
+        <Drawn key={`${props.width}@${props.theme}`} {...props} scale={scale} />
       ) : (
         <>
           {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
@@ -215,8 +218,14 @@ export function Frame(props: FrameProps) {
   )
 }
 
-function Drawn(props: FrameProps & { handle: Handle }) {
+function Drawn(props: FrameProps) {
   const { state, feature, setup, width, theme, resizable, caption, scale } = props
+  /** This mount's own handle: made once per mount, opened before the run's effect, settled only by this mount's run. */
+  const [handle] = useState<Handle>(() => ({ id: props.state.id, width: props.width, theme: props.theme }))
+  useLayoutEffect(() => {
+    open(handle)
+    return () => close(handle)
+  }, [handle])
   /** The run reads what it reports through this, so a prop that changed since mount (Layers turned on) is the one used. */
   const latest = useRef(props)
   latest.current = props
@@ -253,7 +262,7 @@ function Drawn(props: FrameProps & { handle: Handle }) {
         components: element ? componentsUnder(element, setup.ignoreComponents) : [],
         layers: now.layers && root ? readLayers(root, setup.layers) : undefined,
       }
-      settle(props.handle, settled)
+      settle(handle, settled)
       now.onSettled?.(settled)
     }
   }

@@ -203,4 +203,5 @@ rather than holding a run open. Each mount of a frame settles its own handle;
 `window.__lightbox.settled(deadline)` resolves once no open frame is pending,
 reporting any still pending at the deadline as failed, and the CLI checks the
 result against every state it asked for, so one that never drew fails too. A
-states file that fails to load fails the run.
+states file that fails to load, or the gallery itself crashing, fails the run;
+an uncaught error inside the app is printed but fails only the frames it broke.

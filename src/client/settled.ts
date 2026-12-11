@@ -16,26 +16,39 @@ export interface Handle {
 
 const pending = new Set<Handle>()
 const results = new Map<Handle, Settled>()
+/** Closed handles: a run's late result for a mount that is gone is dropped, not kept. */
+const closed = new WeakSet<Handle>()
 let waiters: (() => void)[] = []
 
+/**
+ * Wakes the waiters once nothing is pending, checked after the current task's
+ * microtasks: within one commit a closing handle (a frame that stops waiting)
+ * comes before the opening one (its run), and that moment of nothing pending
+ * is not "all settled".
+ */
 function wake() {
-  if (pending.size > 0) return
-  const ready = waiters
-  waiters = []
-  ready.forEach((each) => each())
+  queueMicrotask(() => {
+    if (pending.size > 0) return
+    const ready = waiters
+    waiters = []
+    ready.forEach((each) => each())
+  })
 }
 
 export function open(handle: Handle) {
+  closed.delete(handle)
   if (!results.has(handle)) pending.add(handle)
 }
 
 export function close(handle: Handle) {
+  closed.add(handle)
   pending.delete(handle)
   results.delete(handle)
   wake()
 }
 
 export function settle(handle: Handle, settled: Settled) {
+  if (closed.has(handle)) return
   pending.delete(handle)
   results.set(handle, settled)
   wake()

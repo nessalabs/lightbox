@@ -201,8 +201,14 @@ function withMissing(sheet, settled, theme) {
       status: { kind: "failed", ms: 0, message: "Never drawn: the sheet mounted no frame for it" },
       checks: [],
       components: [],
+      missing: true,
     }))
   return [...settled, ...missing]
+}
+
+/** The gallery's own crashes on this page: its errors past the load errors every page repeats. */
+async function sheetCrashes(page) {
+  return page.evaluate(() => window.__lightbox.errors().filter((error) => error.startsWith("Gallery crashed")))
 }
 
 /** How long a sheet may take before its unsettled frames are reported failed: generous, but never forever. */
@@ -217,7 +223,8 @@ async function drawSheet(browser, url, sheet, theme, widths) {
   await page.goto(sheetUrl(url, sheet.query, theme, widths))
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
   const settled = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
-  return { page, frames: withMissing(sheet, settled, theme), ms: clock() - started, errors }
+  const crashes = await sheetCrashes(page)
+  return { page, frames: withMissing(sheet, settled, theme), ms: clock() - started, errors, crashes }
 }
 
 /**
@@ -253,7 +260,9 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
     checks: [],
     components: [],
   }
-  if (!last.entry || last.entry.kind !== "flow") shots.set(0, await page.locator("[data-lightbox-canvas]").first().screenshot())
+  const crashes = await sheetCrashes(page)
+  const canvases = page.locator("[data-lightbox-canvas]")
+  if (found && last.entry.kind !== "flow" && (await canvases.count()) > 0) shots.set(0, await canvases.first().screenshot())
   const failed = settled?.status.kind === "failed" ? settled.status : undefined
   const firstMissing = sheet.states.findIndex((state) => !shots.has(state.step ?? 0))
   const failedAt = failed ? (firstMissing === -1 ? sheet.states.length - 1 : firstMissing) : -1
@@ -273,7 +282,7 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
     }
   })
   await page.close()
-  return { frames, ms: clock() - started, errors }
+  return { frames, ms: clock() - started, errors, crashes }
 }
 
 /** One image for a page entry: each step's capture, numbered, side by side. */
@@ -392,6 +401,7 @@ async function shoot(browser, server, index, total) {
         await drawn.page.screenshot({ path: image, fullPage: true })
         if (flags.each)
           for (const frame of drawn.frames) {
+            if (frame.missing) continue
             const file = join(flags.out, sheet.name, `${frame.id.split("--").at(-1)}@${frame.width}${suffix}.png`)
             await mkdir(join(flags.out, sheet.name), { recursive: true })
             await drawn.page.locator(`[data-lightbox-frame="${frame.id}"][data-lightbox-width="${frame.width}"] [data-lightbox-canvas]`).screenshot({ path: file })
@@ -400,13 +410,14 @@ async function shoot(browser, server, index, total) {
         await drawn.page.close()
       }
       const failed = drawn.frames.filter((frame) => frame.status.kind === "failed")
-      failedFrames += failed.length
+      failedFrames += failed.length + drawn.crashes.length
       shots += drawn.frames.length
       layerIssues += drawn.frames.reduce((sum, frame) => sum + (frame.layers?.issues.length ?? 0), 0)
       say(`  ${failed.length ? "✗" : "✓"} ${sheet.title}${theme ? ` (${theme})` : ""}  ${drawn.frames.length} frames  ${seconds(drawn.ms)}  → ${image}`)
       for (const frame of failed) say(`      ${frame.id} @ ${frame.width}: ${frame.status.message}`)
       for (const frame of drawn.frames) printLayers(frame)
-      for (const error of drawn.errors) say(`      page error: ${error}`)
+      for (const error of drawn.crashes) say(`      ${error}`)
+      for (const error of drawn.errors) say(`      page error (reported, does not fail): ${error}`)
       results.push({
         sheet: sheet.title,
         theme: theme ?? null,
