@@ -157,6 +157,8 @@ export interface FrameProps {
   onRoot?: (root: HTMLElement) => void
   /** Draw a whole-page frame smaller, as a thumbnail: it still runs at its real width. */
   scale?: number
+  /** The zoom the frame is shown at, so dragging its edge follows the pointer. */
+  zoom?: number
 }
 
 /**
@@ -408,7 +410,8 @@ function Drawn(props: FrameProps) {
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const startX = event.clientX
     const from = liveWidth
-    const move = (moved: PointerEvent) => setLiveWidth(Math.max(200, Math.round(from + moved.clientX - startX)))
+    const zoom = latest.current.zoom ?? 1
+    const move = (moved: PointerEvent) => setLiveWidth(Math.max(200, Math.round(from + (moved.clientX - startX) / zoom)))
     const up = () => {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
@@ -461,7 +464,7 @@ function Drawn(props: FrameProps) {
           data-lightbox-canvas
           style={{
             width: resizable ? liveWidth : width,
-            ...(scale ? { transform: `scale(${scale})`, transformOrigin: "0 0", flex: "none" } : {}),
+            ...(scale ? { transform: `scale(${scale})`, transformOrigin: "0 0", flex: "none", height: state.page?.height } : {}),
           }}
         >
           {drawn}

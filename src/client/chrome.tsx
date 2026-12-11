@@ -2,6 +2,32 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Inventory } from "../index"
 import { coverage, type Entry, type Loaded } from "./model"
 import type { Shown } from "./route"
+import type { Workspace, WorkspaceEvent } from "./workspace"
+
+export function PanelIcon({ side }: { side: "left" | "right" }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
+      <path d={side === "left" ? "M6 2.75v10.5" : "M10 2.75v10.5"} />
+    </svg>
+  )
+}
+
+export function PanelToggle({ side, open, act }: { side: "left" | "right"; open: boolean; act: (event: WorkspaceEvent) => void }) {
+  const what = side === "left" ? "features" : "inspector"
+  return (
+    <button
+      type="button"
+      className="lb-icon-button"
+      aria-pressed={open}
+      aria-label={`${open ? "Hide" : "Show"} ${what}`}
+      title={`${open ? "Hide" : "Show"} ${what} (${side === "left" ? "[" : "]"})`}
+      onClick={() => act({ kind: side === "left" ? "toggle-left" : "toggle-right" })}
+    >
+      <PanelIcon side={side} />
+    </button>
+  )
+}
 
 export function TopBar({
   shown,
@@ -9,9 +35,13 @@ export function TopBar({
   themes,
   theme,
   allWidths,
+  workspace,
+  act,
 }: {
   shown: Shown
   go: (next: Partial<Shown>) => void
+  workspace: Workspace
+  act: (event: WorkspaceEvent) => void
   themes: readonly string[]
   theme: string
   allWidths: readonly number[]
@@ -35,6 +65,7 @@ export function TopBar({
   const view = shown.route.view
   return (
     <header className="lb-top">
+      <PanelToggle side="left" open={workspace.left} act={act} />
       <a className="lb-brand" href={location.pathname}>
         <svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true">
           <rect x="1" y="1" width="20" height="20" rx="5" fill="currentColor" />
@@ -63,14 +94,16 @@ export function TopBar({
         {view === "feature" || view === "tag" ? (
           <div className="lb-chips" role="group" aria-label="Widths">
             <span>Widths</span>
-            {allWidths.map((width) => (
-              <button key={width} type="button" aria-pressed={on.has(width)} className="lb-chip" onClick={() => toggle(width)}>
-                {width} px
-              </button>
-            ))}
+            <div className="lb-pills">
+              {allWidths.map((width) => (
+                <button key={width} type="button" aria-pressed={on.has(width)} className="lb-pill" onClick={() => toggle(width)}>
+                  {width}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              className="lb-chip"
+              className="lb-pill lb-pill-alone"
               aria-pressed={shown.layers}
               title="Read each frame's layers as it draws: what sits over what, and what shows through"
               onClick={() => go({ layers: !shown.layers })}
@@ -88,6 +121,7 @@ export function TopBar({
             ))}
           </div>
         ) : null}
+        {view === "state" ? <PanelToggle side="right" open={workspace.right} act={act} /> : null}
       </div>
     </header>
   )

@@ -1,4 +1,4 @@
-import { Component, StrictMode, useEffect, useState, type ReactNode } from "react"
+import { Component, StrictMode, useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { CoverageView } from "./coverage-view"
@@ -11,6 +11,7 @@ import { hrefFor, readLocation, type Shown } from "./route"
 import { Sheet } from "./sheet"
 import { Sidebar, TopBar } from "./chrome"
 import { allSettled } from "./settled"
+import { restore, save, step, typing, type WorkspaceEvent } from "./workspace"
 import "./lightbox.css"
 
 type Files = Record<string, () => Promise<Record<string, unknown>>>
@@ -33,12 +34,23 @@ declare global {
 }
 
 /** A state is drawn in the app's own type, colour and colour scheme, not the gallery's: the body's, read again whenever the theme changes. */
-function adoptAppStyle() {
+function adoptAppStyle(): boolean {
   const body = getComputedStyle(document.body)
   const root = document.documentElement.style
   root.setProperty("--lb-app-font", body.font)
   root.setProperty("--lb-app-color", body.color)
   root.setProperty("--lb-app-scheme", body.colorScheme || "normal")
+  return /dark/.test(body.colorScheme) || /dark/.test(getComputedStyle(document.documentElement).colorScheme)
+}
+
+const workspaceKey = "lightbox:workspace"
+
+function readStored(): string | null {
+  try {
+    return localStorage.getItem(workspaceKey)
+  } catch {
+    return null
+  }
 }
 
 export async function mount({ files, setup, sources = {} }: { files: Files; setup: Setup; sources?: Sources }) {
@@ -92,12 +104,33 @@ class RootBoundary extends Component<{ errors: string[]; children: ReactNode }, 
 
 function App({ features, setup, errors, loadMs }: { features: readonly Loaded[]; setup: Setup; errors: readonly string[]; loadMs: number }) {
   const [shown, setShown] = useState(readLocation)
+  const [workspace, setWorkspace] = useState(() => restore(readStored()))
+  const [dark, setDark] = useState(false)
   const themes = setup.themes ?? []
   const theme = shown.theme ?? themes[0]?.name ?? "default"
   useEffect(() => {
     themes.find((each) => each.name === theme)?.apply(document)
-    adoptAppStyle()
+    setDark(adoptAppStyle() || /dark/i.test(theme))
   }, [theme, themes])
+  const act = (event: WorkspaceEvent) => setWorkspace((was) => step(was, event))
+  useEffect(() => {
+    try {
+      localStorage.setItem(workspaceKey, save(workspace))
+    } catch {
+      // Storage may be off; the workspace still works for this visit.
+    }
+  }, [workspace])
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || typing()) return
+      const panel = event.key === "[" ? "toggle-left" : event.key === "]" ? "toggle-right" : event.key === "\\" ? "toggle-both" : undefined
+      if (!panel) return
+      event.preventDefault()
+      act({ kind: panel })
+    }
+    addEventListener("keydown", key)
+    return () => removeEventListener("keydown", key)
+  }, [])
   useEffect(() => {
     const back = () => setShown(readLocation())
     addEventListener("popstate", back)
@@ -109,6 +142,11 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
     setShown(merged)
   }
   const route = shown.route
+  const mainRef = useRef<HTMLElement>(null)
+  const place = JSON.stringify(route)
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0)
+  }, [place])
   if (route.view === "sheet") {
     document.documentElement.classList.add("lb-sheet-mode")
     return <Sheet features={features} setup={setup} route={route} widths={shown.widths} theme={theme} layers={shown.layers} />
@@ -121,17 +159,19 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
         : undefined
   const state = route.view === "state" ? feature?.states.find((each) => each.id === route.state) : undefined
   return (
-    <div className="lb-app">
+    <div className="lb-app" data-chrome={dark ? "dark" : "light"}>
       <TopBar
         shown={shown}
         go={go}
+        workspace={workspace}
+        act={act}
         themes={themes.map((each) => each.name)}
         theme={theme}
         allWidths={[...new Set(features.flatMap((each) => each.states.flatMap((one) => one.widths)))].sort((a, b) => a - b)}
       />
       <div className="lb-body">
-        <Sidebar features={features} shown={shown} go={go} current={feature?.id} inventory={setup.inventory} />
-        <main className="lb-main" data-lightbox-scroller>
+        {workspace.left ? <Sidebar features={features} shown={shown} go={go} current={feature?.id} inventory={setup.inventory} /> : null}
+        <main className="lb-main" ref={mainRef} data-lightbox-scroller>
           {errors.length > 0 ? (
             <div className="lb-load-errors">
               {errors.map((error) => (
@@ -146,7 +186,7 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
               No states yet. Add a <code>*.states.tsx</code> file whose default export has a title.
             </div>
           ) : route.view === "state" && feature && state ? (
-            <Live key={`${route.state}@${theme}`} feature={feature} state={state} setup={setup} theme={theme} go={go} />
+            <Live key={`${route.state}@${theme}`} feature={feature} state={state} setup={setup} theme={theme} go={go} workspace={workspace} act={act} />
           ) : route.view === "tag" ? (
             <TagRows key={`tag:${route.tag}@${theme}@${shown.layers}`} tag={route.tag} features={features} setup={setup} theme={theme} widths={shown.widths} layers={shown.layers} go={go} />
           ) : feature ? (

@@ -12,9 +12,14 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   under Chat). Each feature shows its states, its flows step by step, and its
   state matrices, at each width, in any theme the app has.
 - **Live.** Each state is the real component, not a picture: click it, type,
-  drag its edge to resize, walk a flow with ← and →. Every view has a URL.
-- **Layers.** What a state is built from, bottom to top, with an exploded view,
-  and what is wrong with it: a cover that lets what it hides show through, a
+  drag its edge to resize, walk a flow with ← and →. It sits on a canvas you
+  zoom like a design tool (Fit, 100%, `-` and `=`, ⇧1 fits, ⇧0 is actual
+  size), with an inspector beside it. Every view has a URL.
+- **Workspace.** The features sidebar (`[`) and the inspector (`]`) each hide
+  and show; `\` hides or shows both. The chrome follows the app's dark or light
+  theme, and the panels and zoom are kept between visits.
+- **Layers.** What a state is built from, bottom to top (hover one to outline
+  it on the canvas), and what is wrong with it: a cover that lets what it hides show through, a
   panel that spills past the edge, two surfaces tied on z-index. Each flow step
   says which layers opened and closed since the step before.
 - **Coverage.** An inventory names every feature's states and flows; the

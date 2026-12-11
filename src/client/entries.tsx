@@ -344,8 +344,30 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
   return (
     <section className="lb-row lb-row-matrix">
       <RowHead entry={entry} shared={shared} from={from} first={entry.cells[0]} extra={<span className="lb-muted">{entry.axes.map((axis) => axis.name).join(" × ")}</span>} />
-      <div className="lb-matrix" style={{ gridTemplateColumns: `${down.length ? "auto " : ""}repeat(${columns}, max-content)` }}>
-        {down.length ? <span /> : null}
+      {down.length === 0 ? (
+        <div className="lb-frames">
+          {entry.cells.map((cell) => {
+            const part = cell.part?.kind === "cell" ? cell.part.values : {}
+            return (
+              <Frame
+                key={cell.id}
+                state={cell}
+                feature={feature.feature}
+                setup={shared.setup}
+                width={width}
+                theme={shared.theme}
+                lazy={shared.lazy}
+                layers={shared.layers}
+                caption={across ? `${across.name}: ${part[across.name]}` : null}
+                scale={cell.page && shared.lazy ? 0.4 : undefined}
+                onSettled={shared.note}
+              />
+            )
+          })}
+        </div>
+      ) : (
+      <div className="lb-matrix" style={{ gridTemplateColumns: `auto repeat(${columns}, max-content)` }}>
+        <span />
         {(across?.values ?? [""]).map((value) => (
           <span key={value} className="lb-matrix-axis">
             {across ? `${across.name}: ${value}` : ""}
@@ -355,7 +377,7 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
           const part = cell.part?.kind === "cell" ? cell.part.values : {}
           const rowStart = index % columns === 0
           return [
-            rowStart && down.length ? (
+            rowStart ? (
               <span key={`${cell.id}-label`} className="lb-matrix-axis lb-matrix-down">
                 {down.map((axis) => `${axis.name}: ${part[axis.name]}`).join(" · ")}
               </span>
@@ -376,6 +398,7 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
           ]
         })}
       </div>
+      )}
     </section>
   )
 }

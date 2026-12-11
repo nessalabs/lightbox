@@ -5,6 +5,9 @@ import { Frame, type Settled } from "./frame"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
 import type { Shown } from "./route"
+import { fitScale, typing, zoomLevels, type Workspace, type WorkspaceEvent } from "./workspace"
+
+const stagePad = 40
 
 type Go = (next: Partial<Shown>) => void
 
@@ -14,37 +17,79 @@ function siblings(feature: Loaded, state: LoadedState): readonly LoadedState[] {
   return feature.states.filter((each) => each.part?.entry === state.part!.entry)
 }
 
-/** One state, live: the real component at a width you drag, with its checks, components and layers. */
-export function Live({ feature, state, setup, theme, go }: { feature: Loaded; state: LoadedState; setup: Setup; theme: string; go: Go }) {
+/** One state, live: the real component on a canvas you zoom, with its checks, components and layers in an inspector beside it. */
+export function Live({
+  feature,
+  state,
+  setup,
+  theme,
+  go,
+  workspace,
+  act,
+}: {
+  feature: Loaded
+  state: LoadedState
+  setup: Setup
+  theme: string
+  go: Go
+  workspace: Workspace
+  act: (event: WorkspaceEvent) => void
+}) {
   const [width, setWidth] = useState(state.widths[Math.min(1, state.widths.length - 1)] ?? defaultWidths[1])
   const [round, setRound] = useState(0)
   const [result, setResult] = useState<Settled>()
   const [layers, setLayers] = useState<Layers>()
   const [before, setBefore] = useState<Layers>()
   const [lit, setLit] = useState<number>()
-  const [exploded, setExploded] = useState(false)
   const [copied, setCopied] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const [content, setContent] = useState({ width: 0, height: 0 })
+  const [shownWidth, setShownWidth] = useState(width)
+  const [room, setRoom] = useState({ width: 0, height: 0 })
   const stopComparing = useRef<(() => void) | null>(null)
   useEffect(() => () => stopComparing.current?.(), [])
   const root = useRef<HTMLElement | null>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const board = useRef<HTMLDivElement>(null)
   const family = siblings(feature, state)
   const at = family.indexOf(state)
-  const step = state.part?.kind === "step" ? state.part : undefined
+  const stepPart = state.part?.kind === "step" ? state.part : undefined
+  const scale = workspace.zoom === "fit" ? fitScale(content, room) : workspace.zoom
+  useEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 2 * stagePad, height: element.clientHeight - 2 * stagePad - 24 - 28 }))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const element = board.current
+    if (!element) return
+    const observer = new ResizeObserver(() => {
+      setContent({ width: element.offsetWidth, height: element.offsetHeight })
+      const canvas = element.querySelector<HTMLElement>("[data-lightbox-canvas]")
+      if (canvas) setShownWidth(canvas.offsetWidth)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (document.activeElement?.tagName === "INPUT") return
+      if (event.metaKey || event.ctrlKey || event.altKey || typing()) return
       if (event.key === "ArrowRight" && at >= 0 && family[at + 1]) go({ route: { view: "state", state: family[at + 1].id } })
       else if (event.key === "ArrowLeft" && at > 0) go({ route: { view: "state", state: family[at - 1].id } })
-      else {
+      else if (event.key === "=" || event.key === "+") act({ kind: "zoom-in", from: scale })
+      else if (event.key === "-") act({ kind: "zoom-out", from: scale })
+      else if (event.shiftKey && event.code === "Digit1") act({ kind: "zoom", zoom: "fit" })
+      else if (event.shiftKey && event.code === "Digit0") act({ kind: "zoom", zoom: 1 })
+      else if (!event.shiftKey) {
         const index = Number(event.key) - 1
         if (state.widths[index]) setWidth(state.widths[index])
       }
     }
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
-  }, [state.widths, family, at, go])
+  }, [state.widths, family, at, go, act, scale])
   const reading = useRef(0)
   useEffect(() => () => void (reading.current = -1), [])
   const read = () => {
@@ -56,217 +101,267 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
     })
   }
   const link = `${location.origin}${location.pathname}?state=${state.id}&theme=${theme}`
-  const parentName = feature.feature.title.split("/").at(-1)
+  const path = feature.feature.title.split("/")
   const change = layers && before ? layerChange(before.layers, layers.layers) : undefined
+  const file = feature.file.replace(/^\//, "")
   return (
     <div className="lb-live">
       <div className="lb-live-bar">
-        <button type="button" className="lb-link" onClick={() => go({ route: { view: "feature", feature: feature.id } })}>
-          ← {parentName}
+        <button type="button" className="lb-icon-button" aria-label={`Back to ${path.at(-1)}`} title={`Back to ${path.at(-1)}`} onClick={() => go({ route: { view: "feature", feature: feature.id } })}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+            <path d="M10 3.5 5.5 8l4.5 4.5" />
+          </svg>
         </button>
-        <span className="lb-muted">
-          {feature.feature.title.split("/").join(" / ")} /{state.part ? ` ${state.part.entryName} /` : ""}
-        </span>
-        <strong>{step ? `${step.index + 1}. ${state.name}` : state.name}</strong>
-        <div className="lb-chips">
+        <nav className="lb-crumbs" aria-label="Where this state is">
+          <button type="button" onClick={() => go({ route: { view: "feature", feature: feature.id } })}>
+            {path.join(" / ")}
+          </button>
+          {state.part ? <span>{state.part.entryName}</span> : null}
+          <strong>{stepPart ? `${stepPart.index + 1}. ${state.name}` : state.name}</strong>
+        </nav>
+        <div className="lb-live-tools">
           {family.length > 1 ? (
-            <>
-              <button type="button" className="lb-chip" disabled={at <= 0} onClick={() => go({ route: { view: "state", state: family[at - 1].id } })} aria-label="Previous">
-                ←
+            <div className="lb-stepper" role="group" aria-label="Siblings">
+              <button type="button" className="lb-icon-button" disabled={at <= 0} onClick={() => go({ route: { view: "state", state: family[at - 1].id } })} aria-label="Previous" title="Previous (←)">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <path d="M10 3.5 5.5 8l4.5 4.5" />
+                </svg>
               </button>
-              <span className="lb-muted">
-                {at + 1} of {family.length}
+              <span>
+                {at + 1} / {family.length}
               </span>
-              <button type="button" className="lb-chip" disabled={at >= family.length - 1} onClick={() => go({ route: { view: "state", state: family[at + 1].id } })} aria-label="Next">
-                →
+              <button type="button" className="lb-icon-button" disabled={at >= family.length - 1} onClick={() => go({ route: { view: "state", state: family[at + 1].id } })} aria-label="Next" title="Next (→)">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <path d="M6 3.5 10.5 8 6 12.5" />
+                </svg>
               </button>
-            </>
+            </div>
           ) : null}
-          <span>Snap to</span>
-          {state.widths.map((each) => (
-            <button key={each} type="button" className="lb-chip" aria-pressed={each === width} onClick={() => setWidth(each)}>
-              {each}
-            </button>
-          ))}
+          <div className="lb-pills" role="group" aria-label="Width">
+            {state.widths.map((each, index) => (
+              <button key={each} type="button" className="lb-pill" aria-pressed={each === width} title={`${each} px (${index + 1})`} onClick={() => setWidth(each)}>
+                {each}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            className="lb-chip"
+            className="lb-icon-button"
+            aria-label="Redraw"
+            title="Redraw"
             onClick={() => {
               setLayers(undefined)
+              setResult(undefined)
               setRound((n) => n + 1)
             }}
           >
-            Redraw
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+              <path d="M13 2.5v3h-3" />
+            </svg>
           </button>
         </div>
       </div>
       <div className="lb-live-body">
-        <div className="lb-live-stage" ref={stage}>
-          <p className="lb-muted">
-            {step ? `Drawn fresh and taken through steps 1 to ${step.index + 1}. ← and → walk the flow. ` : ""}Drag the edge to resize, or press 1, 2, 3 for the snap widths.
-          </p>
-          <div className="lb-live-holder">
-            <Frame
-              key={round}
-              state={state}
-              feature={feature.feature}
-              setup={setup}
-              width={width}
-              theme={theme}
-              resizable
-              layers
-              onRoot={(element) => (root.current = element)}
-              onSettled={(settled) => {
-                setResult(settled)
-                setLayers(settled.layers)
-              }}
-            />
-            {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={root.current} stage={stage.current} /> : null}
+        <div className="lb-stage-wrap">
+        <div className="lb-stage" ref={stage}>
+          <div className="lb-board" style={{ width: content.width * scale || undefined, height: content.height * scale + 28 || undefined }}>
+            <div className="lb-board-label">
+              <span>{state.name}</span>
+              <span>{shownWidth} px</span>
+              {result?.status.kind === "failed" ? <span className="lb-failed">failed</span> : null}
+            </div>
+            <div className="lb-board-scaled" ref={board} style={{ transform: `scale(${scale})` }}>
+              <Frame
+                key={round}
+                state={state}
+                feature={feature.feature}
+                setup={setup}
+                width={width}
+                theme={theme}
+                resizable
+                layers
+                caption={null}
+                zoom={scale}
+                onRoot={(element) => (root.current = element)}
+                onSettled={(settled) => {
+                  setResult(settled)
+                  setLayers(settled.layers)
+                }}
+              />
+              {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={root.current} board={board.current} scale={scale} /> : null}
+            </div>
           </div>
         </div>
-        <aside className="lb-inspector">
-          <section>
-            <h2>Status</h2>
-            {!result ? (
-              <p>Drawing…</p>
-            ) : result.status.kind === "failed" ? (
-              <p>
-                <i className="lb-dot" data-tone="bad" />
-                Failed after {result.status.ms} ms
-              </p>
-            ) : (
-              <p>
-                <i className="lb-dot" data-tone="good" />
-                Drawn in {result.status.ms} ms{result.checks.length > 0 ? ", checks passed" : ""}
-              </p>
-            )}
-          </section>
-          {step && at > 0 ? (
+          <div className="lb-zoom" role="group" aria-label="Zoom">
+            <button type="button" className="lb-icon-button" aria-label="Zoom out" title="Zoom out (−)" disabled={scale <= zoomLevels[0] + 1e-6} onClick={() => act({ kind: "zoom-out", from: scale })}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M3.5 8h9" />
+              </svg>
+            </button>
+            <span className="lb-zoom-value">{Math.round(scale * 100)}%</span>
+            <button type="button" className="lb-icon-button" aria-label="Zoom in" title="Zoom in (+)" disabled={scale >= zoomLevels.at(-1)! - 1e-6} onClick={() => act({ kind: "zoom-in", from: scale })}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M3.5 8h9M8 3.5v9" />
+              </svg>
+            </button>
+            <i />
+            <button type="button" className="lb-pill" aria-pressed={workspace.zoom === "fit"} title="Fit (⇧1)" onClick={() => act({ kind: "zoom", zoom: "fit" })}>
+              Fit
+            </button>
+            <button type="button" className="lb-pill" aria-pressed={workspace.zoom === 1} title="Actual size (⇧0)" onClick={() => act({ kind: "zoom", zoom: 1 })}>
+              100%
+            </button>
+          </div>
+        </div>
+        {workspace.right ? (
+          <aside className="lb-inspector" aria-label="Inspector">
             <section>
-              <h2>Since step {at}</h2>
-              {change ? (
-                <p className="lb-change">
-                  {change.opened.length === 0 && change.closed.length === 0 ? "Same layers." : null}
-                  {change.opened.map((name, index) => (
-                    <span key={`o${index}`} data-tone="good">
-                      + {name}
-                    </span>
-                  ))}
-                  {change.closed.map((name, index) => (
-                    <span key={`c${index}`} data-tone="muted">
-                      − {name}
-                    </span>
-                  ))}
+              <h2>Status</h2>
+              {!result ? (
+                <p className="lb-muted">Drawing…</p>
+              ) : result.status.kind === "failed" ? (
+                <p>
+                  <i className="lb-dot" data-tone="bad" />
+                  Failed after {result.status.ms} ms
                 </p>
               ) : (
-                <button
-                  type="button"
-                  className="lb-chip"
-                  disabled={comparing}
-                  onClick={() => {
-                    setComparing(true)
-                    stopComparing.current = readBefore(family[at - 1], feature, setup, theme, width, (layers) => {
-                      stopComparing.current = null
-                      setComparing(false)
-                      setBefore(layers)
-                    })
-                  }}
-                >
-                  {comparing ? `Drawing step ${at}…` : `Compare layers with step ${at}`}
-                </button>
+                <p>
+                  <i className="lb-dot" data-tone="good" />
+                  Drawn in {result.status.ms} ms{result.checks.length > 0 ? ", checks passed" : ""}
+                </p>
               )}
+              {stepPart ? <p className="lb-muted">Drawn fresh and taken through steps 1 to {stepPart.index + 1}.</p> : null}
             </section>
-          ) : null}
-          <section>
-            <div className="lb-section-head">
-              <h2>Layers</h2>
-              <button type="button" className="lb-chip" aria-pressed={exploded} disabled={!layers} onClick={() => setExploded((was) => !was)}>
-                Exploded
-              </button>
-              <button type="button" className="lb-chip" disabled={!result} onClick={read}>
-                Read again
-              </button>
-            </div>
-            {!layers ? (
-              <p className="lb-muted">Read once the state settles.</p>
-            ) : (
-              <>
-                {layers.issues.length > 0 ? (
-                  <ul className="lb-issues">
-                    {layers.issues.map((issue, index) => (
-                      <li key={index} data-kind={issue.kind}>
-                        {issue.said}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="lb-muted">Nothing shows through, spills or ties. Read in {layers.ms} ms.</p>
-                )}
-                {exploded ? <Exploded layers={layers.layers} lit={lit} light={setLit} /> : null}
-                <ol className="lb-layers" onPointerLeave={() => setLit(undefined)}>
-                  {[...layers.layers].reverse().map((layer) => (
-                    <li
-                      key={layer.index}
-                      data-lit={lit === layer.index || undefined}
-                      style={{ paddingLeft: 6 + layer.depth * 12 }}
-                      onPointerEnter={() => setLit(layer.index)}
-                    >
-                      <span className="lb-layer-kind">{layer.kind}</span>
-                      <span className="lb-layer-name">{layer.name}</span>
-                      <span className="lb-muted">
-                        {layer.box.width}×{layer.box.height}
-                        {layer.opaque ? "" : " · clear"}
-                      </span>
+            {result && result.checks.length > 0 ? (
+              <section>
+                <h2>Checks</h2>
+                <ul className="lb-checks">
+                  {result.checks.map((check, index) => (
+                    <li key={index} data-holds={check.holds}>
+                      {check.said}
                     </li>
                   ))}
-                </ol>
-              </>
-            )}
-          </section>
-          {state.tags.length > 0 ? (
-            <section>
-              <h2>Tags</h2>
-              <div className="lb-tags">
-                {state.tags.map((tag) => (
-                  <button key={tag} type="button" className="lb-tag" onClick={() => go({ route: { view: "tag", tag } })}>
-                    {tag}
+                </ul>
+              </section>
+            ) : null}
+            {stepPart && at > 0 ? (
+              <section>
+                <h2>Since step {at}</h2>
+                {change ? (
+                  <p className="lb-change">
+                    {change.opened.length === 0 && change.closed.length === 0 ? "Same layers." : null}
+                    {change.opened.map((name, index) => (
+                      <span key={`o${index}`} data-tone="good">
+                        + {name}
+                      </span>
+                    ))}
+                    {change.closed.map((name, index) => (
+                      <span key={`c${index}`} data-tone="muted">
+                        − {name}
+                      </span>
+                    ))}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="lb-button"
+                    disabled={comparing}
+                    onClick={() => {
+                      setComparing(true)
+                      stopComparing.current = readBefore(family[at - 1], feature, setup, theme, width, (layers) => {
+                        stopComparing.current = null
+                        setComparing(false)
+                        setBefore(layers)
+                      })
+                    }}
+                  >
+                    {comparing ? `Drawing step ${at}…` : `Compare layers with step ${at}`}
                   </button>
-                ))}
-              </div>
-            </section>
-          ) : null}
-          {result && result.checks.length > 0 ? (
+                )}
+              </section>
+            ) : null}
             <section>
-              <h2>Checks this state runs</h2>
-              <ul className="lb-checks">
-                {result.checks.map((check, index) => (
-                  <li key={index} data-holds={check.holds}>
-                    {check.said}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {result ? (
-            <section>
-              <h2>Components used</h2>
-              <div className="lb-tags">
-                {result.components.length === 0 ? <span className="lb-muted">{state.page ? "Inside the page's own document" : "None of the app's own"}</span> : null}
-                {result.components.map((used) => (
-                  <code key={used.name + used.file} className="lb-component" title={used.file}>
-                    {used.name}
-                  </code>
-                ))}
+              <div className="lb-section-head">
+                <h2>Layers</h2>
+                {layers ? <span className="lb-muted">{layers.layers.length}</span> : null}
+                <button type="button" className="lb-icon-button lb-icon-small" aria-label="Read layers again" title="Read layers again" disabled={!result} onClick={read}>
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+                    <path d="M13 2.5v3h-3" />
+                  </svg>
+                </button>
               </div>
+              {!layers ? (
+                <p className="lb-muted">Read once the state settles.</p>
+              ) : (
+                <>
+                  {layers.issues.length > 0 ? (
+                    <ul className="lb-issues">
+                      {layers.issues.map((issue, index) => (
+                        <li key={index} data-kind={issue.kind}>
+                          {issue.said}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="lb-muted lb-note">Nothing shows through, spills or ties.</p>
+                  )}
+                  <ol className="lb-layers" onPointerLeave={() => setLit(undefined)}>
+                    {[...layers.layers].reverse().map((layer) => (
+                      <li
+                        key={layer.index}
+                        data-lit={lit === layer.index || undefined}
+                        style={{ paddingLeft: 8 + layer.depth * 12 }}
+                        onPointerEnter={() => setLit(layer.index)}
+                        title={`${layer.kind} · ${layer.box.width}×${layer.box.height}${layer.opaque ? "" : " · clear"}`}
+                      >
+                        <span className="lb-layer-name">{layer.name}</span>
+                        <span className="lb-layer-kind">{layer.kind}</span>
+                        <span className="lb-layer-size">
+                          {layer.box.width}×{layer.box.height}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
             </section>
-          ) : null}
-          <section>
-            <h2>Link to this view</h2>
-            <div className="lb-copy">
-              <code>{link.replace(location.origin, "")}</code>
+            {state.tags.length > 0 ? (
+              <section>
+                <h2>Tags</h2>
+                <div className="lb-tags">
+                  {state.tags.map((tag) => (
+                    <button key={tag} type="button" className="lb-tag" onClick={() => go({ route: { view: "tag", tag } })}>
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            {result ? (
+              <section>
+                <h2>Components</h2>
+                <div className="lb-tags">
+                  {result.components.length === 0 ? <span className="lb-muted">{state.page ? "Inside the page's own document" : "None of the app's own"}</span> : null}
+                  {result.components.map((used) => (
+                    <code key={used.name + used.file} className="lb-component" title={used.file}>
+                      {used.name}
+                    </code>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            <section>
+              <h2>Source</h2>
+              <div className="lb-source" title={file}>
+                <span>{file.split("/").at(-1)}</span>
+                <span className="lb-muted">{file.split("/").slice(0, -1).join("/")}</span>
+              </div>
               <button
                 type="button"
-                className="lb-chip"
+                className="lb-button"
+                title={link.replace(location.origin, "")}
                 onClick={() =>
                   void navigator.clipboard?.writeText(link).then(() => {
                     setCopied(true)
@@ -274,15 +369,15 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
                   })
                 }
               >
-                {copied ? "Copied" : "Copy"}
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                  <path d="M6.5 9.5 9.5 6.5" />
+                  <path d="M7 4.5 8.5 3a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5 7.5 13A2.5 2.5 0 0 1 4 9.5L5.5 8" />
+                </svg>
+                {copied ? "Link copied" : "Copy link to this view"}
               </button>
-            </div>
-          </section>
-          <section>
-            <h2>Source</h2>
-            <code className="lb-file">{feature.file.replace(/^\//, "")}</code>
-          </section>
-        </aside>
+            </section>
+          </aside>
+        ) : null}
       </div>
     </div>
   )
@@ -327,51 +422,22 @@ function readBefore(state: LoadedState, feature: Loaded, setup: Setup, theme: st
   return stop
 }
 
-function Outline({ layer, root, stage }: { layer?: Layer; root: HTMLElement | null; stage: HTMLElement | null }) {
-  if (!layer || !root || !stage) return null
+function Outline({ layer, root, board, scale }: { layer?: Layer; root: HTMLElement | null; board: HTMLElement | null; scale: number }) {
+  if (!layer || !root || !board) return null
   const frame = root.ownerDocument === document ? null : root.ownerDocument.defaultView?.frameElement
   const origin = (frame ?? root).getBoundingClientRect()
-  const holder = stage.querySelector(".lb-live-holder")?.getBoundingClientRect()
-  if (!holder) return null
+  const holder = board.getBoundingClientRect()
   const inner = frame ? root.getBoundingClientRect() : { x: 0, y: 0 }
   return (
     <div
       className="lb-outline"
       style={{
-        transform: `translate(${origin.x - holder.x + (frame ? inner.x : 0) + layer.box.x}px, ${origin.y - holder.y + (frame ? inner.y : 0) + layer.box.y}px)`,
+        transform: `translate(${(origin.x - holder.x) / scale + inner.x + layer.box.x}px, ${(origin.y - holder.y) / scale + inner.y + layer.box.y}px)`,
         width: layer.box.width,
         height: layer.box.height,
       }}
     >
-      <span>{layer.name}</span>
-    </div>
-  )
-}
-
-/** The layers pulled apart in depth, bottom to top: boxes only, so it costs nothing to draw. */
-function Exploded({ layers, lit, light }: { layers: readonly Layer[]; lit?: number; light: (index?: number) => void }) {
-  const page = layers[0]?.box ?? { width: 1, height: 1 }
-  const scale = Math.min(220 / page.width, 160 / page.height)
-  return (
-    <div className="lb-exploded" style={{ height: page.height * scale + layers.length * 14 + 60 }} onPointerLeave={() => light(undefined)}>
-      <div className="lb-exploded-scene" style={{ width: page.width * scale, height: page.height * scale }}>
-        {layers.map((layer) => (
-          <div
-            key={layer.index}
-            className="lb-exploded-layer"
-            data-kind={layer.kind}
-            data-lit={lit === layer.index || undefined}
-            data-clear={!layer.opaque || undefined}
-            style={{
-              width: Math.max(2, layer.box.width * scale),
-              height: Math.max(2, layer.box.height * scale),
-              transform: `translate3d(${layer.box.x * scale}px, ${layer.box.y * scale}px, ${layer.index * 22}px)`,
-            }}
-            onPointerEnter={() => light(layer.index)}
-            title={layer.name}
-          />
-        ))}
-      </div>
+      <span style={{ transform: `scale(${1 / scale})`, transformOrigin: "0 100%" }}>{layer.name}</span>
     </div>
   )
 }
