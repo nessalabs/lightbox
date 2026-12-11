@@ -370,6 +370,7 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
               lazy={shared.lazy}
               layers={shared.layers}
               caption={null}
+              scale={cell.page && shared.lazy ? 0.4 : undefined}
               onSettled={shared.note}
             />,
           ]

@@ -76,3 +76,20 @@ test("matrix labels read plainly", () => {
   assert.equal(label(undefined), "undefined")
   assert.equal(label({ a: 1 }), '{"a":1}')
 })
+
+test("a matrix drawn by a page() is a page per cell, and play gets the cell", async () => {
+  const played = []
+  const exports = {
+    default: { title: "Settings" },
+    Sections: matrix({ section: ["Appearance", "Workspace"] }, page("/app.html"), {
+      play: (_context, cell) => {
+        played.push(cell.section)
+      },
+    }),
+  }
+  const loaded = loadFile("/src/settings.states.tsx", exports, setup)
+  assert.ok(!(loaded instanceof Error))
+  assert.deepEqual(loaded.states.map((state) => state.page?.url), ["/app.html", "/app.html"])
+  for (const state of loaded.states) await state.state.play({})
+  assert.deepEqual(played, ["Appearance", "Workspace"])
+})

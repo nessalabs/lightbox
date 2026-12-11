@@ -1,7 +1,10 @@
 import type { ReactNode } from "react"
 
-/** What to act on: a CSS selector, or the element whose visible text or label is `text`. */
-export type Target = string | { readonly text: string | RegExp } | HTMLElement
+/**
+ * What to act on: a CSS selector, or the innermost visible element whose text
+ * or label is `text`, among those matching `among` when given.
+ */
+export type Target = string | { readonly text: string | RegExp; readonly among?: string } | HTMLElement
 
 /** Waits for an element; fails the state when it never comes. */
 export interface FindOptions {
@@ -39,7 +42,7 @@ export interface PlayContext {
   readonly hover: (target: Target) => Promise<void>
   /** Types into an input, textarea or editable element, as React hears typing. */
   readonly type: (target: Target, text: string) => Promise<void>
-  /** Presses a key on `target` or the focused element: "Enter", "Escape", "Meta+k". */
+  /** Presses a key on `target` or the focused element: "Enter", "Escape", "Mod+k", "Mod+Shift+,". `Mod` is ⌘ on a Mac and Control elsewhere. */
   readonly key: (key: string, target?: Target) => Promise<void>
   /** Waits; prefer `find` or `gone`, which wait for what matters. */
   readonly wait: (ms: number) => Promise<void>
@@ -80,19 +83,19 @@ export interface Flow extends FlowOptions {
   readonly steps: readonly (readonly [string, Step])[]
 }
 
-export interface MatrixOptions {
+type Cell<Axes extends Record<string, readonly unknown[]>> = { readonly [K in keyof Axes]: Axes[K][number] }
+
+export interface MatrixOptions<Axes extends Record<string, readonly unknown[]> = Record<string, readonly unknown[]>> {
   readonly name?: string
   readonly tags?: readonly string[]
   /** Widths each cell is drawn at. Default: the feature's narrowest. */
   readonly widths?: readonly number[]
-  /** Runs after each cell is drawn. */
-  readonly play?: (context: PlayContext) => void | Promise<void>
+  /** Runs after each cell is drawn, with that cell's values: how a whole page reaches each cell. */
+  readonly play?: (context: PlayContext, cell: Cell<Axes>) => void | Promise<void>
 }
 
-type Cell<Axes extends Record<string, readonly unknown[]>> = { readonly [K in keyof Axes]: Axes[K][number] }
-
 /** Every combination of some props, one cell each: the component's whole state space at a glance. */
-export interface Matrix extends MatrixOptions {
+export interface Matrix extends MatrixOptions<any> {
   readonly lightbox: "matrix"
   readonly axes: readonly (readonly [string, readonly unknown[]])[]
   readonly render: (cell: Record<string, unknown>) => ReactNode
@@ -162,11 +165,11 @@ export interface PageOptions {
 
 /** A flow through steps, from `start`, each step named by its key: `{ "Typed": ..., "Sent": ... }`. */
 export declare function flow(start: () => ReactNode, steps: Readonly<Record<string, Step>>, options?: FlowOptions): Flow
-/** Every combination of `axes`, drawn by `render`. */
+/** Every combination of `axes`, drawn by `render`. A `page(...)` as `render` draws each cell on the whole page, reached by `play`. */
 export declare function matrix<Axes extends Record<string, readonly unknown[]>>(
   axes: Axes,
   render: (cell: Cell<Axes>) => ReactNode,
-  options?: MatrixOptions,
+  options?: MatrixOptions<Axes>,
 ): Matrix
 /** A whole page of the app, such as "/desktop.html", in a frame; helpers then act inside it. */
 export declare function page(url: string, options?: PageOptions): () => ReactNode

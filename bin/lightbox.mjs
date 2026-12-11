@@ -162,10 +162,14 @@ function sheetsFor(states) {
     for (const [feature, list] of byFeature) sheets.push({ kind: "sheet", name: slug(feature), title: feature, query: { feature: slug(feature), nopages: "" }, states: list })
   }
   const byEntry = new Map()
-  for (const state of heavy) byEntry.set(state.entry.id, [...(byEntry.get(state.entry.id) ?? []), state])
-  for (const [entry, list] of byEntry) {
+  for (const state of heavy) {
+    const key = state.entry.kind === "flow" ? state.entry.id : state.id
+    byEntry.set(key, [...(byEntry.get(key) ?? []), state])
+  }
+  for (const [key, list] of byEntry) {
     list.sort((a, b) => (a.step ?? 0) - (b.step ?? 0))
-    sheets.push({ kind: "page", name: entry, title: `${list[0].feature} / ${list[0].entry.name}`, states: list })
+    const title = list[0].entry.kind === "flow" || list[0].entry.kind === "state" ? list[0].entry.name : list[0].name
+    sheets.push({ kind: "page", name: key, title: `${list[0].feature} / ${title}`, states: list })
   }
   return sheets
 }
@@ -297,21 +301,23 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   return { frames, ms: clock() - started, errors, crashes }
 }
 
+const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c])
+
 /** One image for a page entry: each step's capture, numbered, side by side. */
 async function stripImage(browser, sheet, frames, path) {
   const cells = frames
     .map((frame, index) => {
       const state = sheet.states[index]
-      const name = state.name.replace(/[&<>]/g, "")
+      const name = escape(state.name)
       const body = frame.shot
         ? `<img src="data:image/png;base64,${frame.shot.toString("base64")}">`
-        : `<div class="gap">${frame.status.message?.replace(/[&<>]/g, "") ?? "not drawn"}</div>`
+        : `<div class="gap">${escape(frame.status.message ?? "not drawn")}</div>`
       return `<figure><figcaption><b>${sheet.states.length > 1 ? index + 1 : ""}</b> ${name}</figcaption>${body}</figure>`
     })
     .join("")
   const page = await browser.newPage({ deviceScaleFactor: 1 })
   await page.setContent(
-    `<style>body{margin:0;padding:24px;background:#eef0f3;font:12px system-ui;display:flex;gap:20px;width:max-content}figure{margin:0;display:flex;flex-direction:column;gap:6px}figcaption b{display:inline-block;min-width:16px;height:16px;border-radius:8px;background:#111;color:#fff;text-align:center;font-size:10px;line-height:16px}img{display:block;border-radius:6px;box-shadow:0 1px 2px #0002}.gap{width:320px;padding:16px;border:1px dashed #bbb;border-radius:6px;color:#991b1b}</style><h3 style="position:absolute;margin:0;top:4px">${sheet.title.replace(/[&<>]/g, "")}</h3>${cells}`,
+    `<style>body{margin:0;padding:24px;background:#eef0f3;font:12px system-ui;display:flex;gap:20px;width:max-content}figure{margin:0;display:flex;flex-direction:column;gap:6px}figcaption b{display:inline-block;min-width:16px;height:16px;border-radius:8px;background:#111;color:#fff;text-align:center;font-size:10px;line-height:16px}img{display:block;border-radius:6px;box-shadow:0 1px 2px #0002}.gap{width:320px;padding:16px;border:1px dashed #bbb;border-radius:6px;color:#991b1b}</style><h3 style="position:absolute;margin:0;top:4px">${escape(sheet.title)}</h3>${cells}`,
   )
   await page.screenshot({ path, fullPage: true })
   await page.close()
@@ -543,7 +549,6 @@ async function run() {
 const rule = /^([A-Z][A-Z0-9]*-\d+)(?:\/([a-z0-9][a-z0-9-]*))?$/
 
 function junit(results) {
-  const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c])
   const cases = []
   for (const sheet of results) {
     for (const state of sheet.states) {

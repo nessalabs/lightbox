@@ -33,21 +33,49 @@ function locate(root: HTMLElement, target: Target): HTMLElement | null {
     return found && visible(found) ? found : null
   }
   if (target instanceof root.ownerDocument.defaultView!.HTMLElement || target instanceof HTMLElement) return target as HTMLElement
-  return byText(root, (target as { text: string | RegExp }).text)
+  const { text, among } = target as { text: string | RegExp; among?: string }
+  return byText(root, text, among)
 }
 
-const described = (target: Target) =>
-  typeof target === "string" ? target : "text" in (target as object) ? `text ${String((target as { text: unknown }).text)}` : "element"
+function described(target: Target): string {
+  if (typeof target === "string") return target
+  if (!("text" in (target as object))) return "element"
+  const { text, among } = target as { text: unknown; among?: string }
+  return `${among ? `${among} with ` : ""}text ${String(text)}`
+}
 
-function keyEvent(key: string) {
-  const parts = key.split("+")
+const punctuation: Record<string, string> = {
+  ",": "Comma",
+  ".": "Period",
+  "/": "Slash",
+  ";": "Semicolon",
+  "'": "Quote",
+  "[": "BracketLeft",
+  "]": "BracketRight",
+  "\\": "Backslash",
+  "`": "Backquote",
+  "-": "Minus",
+  "=": "Equal",
+  " ": "Space",
+}
+
+const codeOf = (name: string) =>
+  /^[0-9]$/.test(name)
+    ? `Digit${name}`
+    : /^[a-z]$/i.test(name)
+      ? `Key${name.toUpperCase()}`
+      : (punctuation[name] ?? name)
+
+function keyEvent(key: string, mac: boolean) {
+  const parts = key.length > 1 && key.endsWith("+") ? [...key.slice(0, -2).split("+"), "+"] : key.split("+")
   const name = parts.pop()!
   const held = new Set(parts.map((part) => part.toLowerCase()))
+  const mod = held.has("mod")
   return {
     key: name,
-    code: /^[0-9]$/.test(name) ? `Digit${name}` : /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : name,
-    metaKey: held.has("meta") || held.has("cmd"),
-    ctrlKey: held.has("control") || held.has("ctrl"),
+    code: codeOf(name),
+    metaKey: held.has("meta") || held.has("cmd") || (mod && mac),
+    ctrlKey: held.has("control") || held.has("ctrl") || (mod && !mac),
     altKey: held.has("alt") || held.has("option"),
     shiftKey: held.has("shift"),
     bubbles: true,
@@ -132,8 +160,9 @@ export function interactions(
     const active = root().ownerDocument.activeElement as HTMLElement | null
     const element = target ? await find(target) : active && root().contains(active) ? active : root()
     const win = view(element)
-    element.dispatchEvent(new win.KeyboardEvent("keydown", keyEvent(name)))
-    element.dispatchEvent(new win.KeyboardEvent("keyup", keyEvent(name)))
+    const init = keyEvent(name, /Mac|iPhone|iPad/.test(win.navigator.platform))
+    element.dispatchEvent(new win.KeyboardEvent("keydown", init))
+    element.dispatchEvent(new win.KeyboardEvent("keyup", init))
     await frame()
   }
   return {

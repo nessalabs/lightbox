@@ -104,8 +104,10 @@ export const Offline = todo("needs a gateway that drops")
 - `render` is called once per frame, so each frame builds its own fixture.
 - `play` and every flow step get helpers that wait for what they act on:
   `find`, `has`, `gone`, `click`, `press` (a button, link, tab, menu item or
-  option by its text or label), `hover`, `type`, `key("Meta+k")`, `wait`, and
-  `check(said, holds)`, which fails the state when it does not hold.
+  option by its text or label), `hover`, `type`, `key("Mod+k")` (`Mod` is ⌘ on a Mac, Control elsewhere), `wait`, and
+  `check(said, holds)`, which fails the state when it does not hold. A target
+  is a selector, an element, or `{ text, among }`: the element whose text or
+  label is `text`, among those matching the selector `among`.
 - A flow step's frame is drawn fresh and taken through every step up to it, so
   any step opens live on its own, and one step failing says which.
 - `tags` are free-form: `error`, `empty`, `loading`, or a spec rule such as
@@ -122,7 +124,17 @@ export const OpenAnArtifact = flow(page("/index.html", { height: 800, ready: ".a
   "Picked a chat": ({ press }) => press("Release notes"),
   "Artifact open": ({ press }) => press("Open artifact"),
 })
+
+// Many places on one page, each reached on its own: a matrix whose render is
+// a page, and whose play gets each cell's values.
+export const Sections = matrix({ section: ["Appearance", "Workspace"] }, page("/index.html"), {
+  play: ({ press }, { section }) => press(section),
+})
 ```
+
+Pages share the gallery's origin, so what one stores in `localStorage` the
+next one reads in the gallery; the CLI shoots each whole-page entry in a
+browser context of its own, so its images start clean.
 
 A page boots the whole app, tens of megabytes, so Lightbox keeps few alive:
 the gallery holds at most three at once (`?pages=N`), draws them only near the
@@ -174,7 +186,8 @@ lightbox coverage [--components] [--json] [--min <percent>]
 ```
 
 - `shoot` writes `<out>/<feature>.<theme>.png` with every state, flow step
-  and matrix cell, and `<out>/<flow>.<theme>.png` for each whole-page flow.
+  and matrix cell, `<out>/<flow>.<theme>.png` for each whole-page flow, and one
+  image for each other whole-page state or cell.
   `--each` also writes one image per frame. `report.json` holds each frame's
   status, time, checks, components and, with `--layers`, its layers and their
   issues. The exit code is 1 when any frame failed.

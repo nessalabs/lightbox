@@ -112,7 +112,7 @@ export function label(value: unknown): string {
 }
 
 /** A render made by `page()`: drawn as a frame of its own document. */
-export function pageOf(render: State["render"]): PageMark | undefined {
+export function pageOf(render: unknown): PageMark | undefined {
   const mark = (render as { lightboxPage?: PageMark }).lightboxPage
   return mark && typeof mark.url === "string" ? mark : undefined
 }
@@ -173,7 +173,11 @@ export function loadFile(file: string, exports: Record<string, unknown>, setup: 
           id: `${entryId}--${unique(`${entryId}--${slug(cellName) || "cell"}`).slice(entryId.length + 2)}`,
           exportName,
           name: cellName,
-          state: { render: () => matrix.render(cell), play: matrix.play },
+          state: {
+            render: () => matrix.render(cell),
+            play: matrix.play ? (context) => matrix.play!(context, cell) : undefined,
+          },
+          page: pageOf(matrix.render),
           tags,
           widths: matrix.widths ? distinct(matrix.widths) : [Math.min(...widths)],
           part: { kind: "cell", entry: entryId, entryName: name, values },
@@ -214,7 +218,7 @@ export function listed(features: readonly Loaded[]): Listed[] {
     feature.states.map((state) => ({
       id: state.id,
       feature: feature.feature.title,
-      name: state.part?.kind === "step" ? `${state.part.entryName} ${state.part.index + 1}. ${state.name}` : state.part ? `${state.part.entryName} ${state.name}` : state.name,
+      name: state.part?.kind === "step" ? `${state.part.entryName} ${state.part.index + 1}. ${state.name}` : state.part ? `${state.part.entryName}: ${state.name}` : state.name,
       file: feature.file,
       group: feature.feature.title.split("/").slice(0, -1),
       tags: state.tags,
