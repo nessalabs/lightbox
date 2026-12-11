@@ -28,7 +28,9 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   a state to see its margin (orange), padding (green), content box (blue),
   size and the component that drew it; click to select it, then hover
   another to measure the space between them. `↑` and `↓` move the selection
-  to the parent or first child, `Esc` clears it. While inspecting, the state
+  to the parent or first child, `Esc` clears it. **Isolate** (`O`, or the
+  card's button) hides everything but the selected element, in place, so
+  you see it alone with its real size, styles and data. While inspecting, the state
   only shows: clicks go to the tool, not the app.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file. Hover one to outline everywhere it is drawn;

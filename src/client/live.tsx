@@ -92,6 +92,7 @@ export function Live({
   const [inspecting, setInspecting] = useState(false)
   const [hovered, setHovered] = useState<Element>()
   const [selected, setSelected] = useState<Element>()
+  const [isolated, setIsolated] = useState(false)
   const [picked, setPicked] = useState<UsedComponent>()
   const [peeked, setPeeked] = useState<UsedComponent>()
   const same = (a?: UsedComponent, b?: UsedComponent) => !!a && !!b && a.name === b.name && a.file === b.file
@@ -102,6 +103,7 @@ export function Live({
     setPeeked(undefined)
     setHovered(undefined)
     setSelected(undefined)
+    setIsolated(false)
   }, [state.id, round])
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState("")
@@ -114,7 +116,34 @@ export function Live({
     setInspecting((was) => !was)
     setHovered(undefined)
     setSelected(undefined)
+    setIsolated(false)
   }
+  const isolatedRef = useRef(isolated)
+  isolatedRef.current = isolated
+  // Isolating hides everything in the state but the selected element, in
+  // place: it keeps its real size, styles and data, and the rest of the page
+  // only stops painting (visibility), so nothing moves.
+  useEffect(() => {
+    const at = root.current
+    if (!isolated || !selected || !at || !selected.isConnected) return
+    const page = at.ownerDocument
+    if (!page.getElementById("lb-isolate-style")) {
+      const style = page.createElement("style")
+      style.id = "lb-isolate-style"
+      style.textContent =
+        "[data-lb-isolating] * { visibility: hidden !important; }" +
+        "[data-lb-isolating] [data-lb-solo], [data-lb-isolating] [data-lb-solo] * { visibility: visible !important; }" +
+        "[data-lb-isolating] { background: transparent !important; }"
+      page.head.append(style)
+    }
+    const scope = page === document ? at : page.documentElement
+    scope.setAttribute("data-lb-isolating", "")
+    selected.setAttribute("data-lb-solo", "")
+    return () => {
+      scope.removeAttribute("data-lb-isolating")
+      selected.removeAttribute("data-lb-solo")
+    }
+  }, [isolated, selected])
   const replay = () => {
     setLayers(undefined)
     setResult(undefined)
@@ -168,8 +197,11 @@ export function Live({
         const at = selectedRef.current
         const next = event.key === "ArrowUp" ? at.parentElement : at.firstElementChild
         if (next && root.current?.contains(next)) setSelected(next)
+      } else if ((event.key === "o" || event.key === "O") && inspectingRef.current && selectedRef.current) {
+        setIsolated((was) => !was)
       } else if (event.key === "Escape" && inspectingRef.current) {
-        if (selectedRef.current) setSelected(undefined)
+        if (isolatedRef.current) setIsolated(false)
+        else if (selectedRef.current) setSelected(undefined)
         else toggleInspect()
       }
       else if (event.shiftKey && event.code === "Digit1") act({ kind: "zoom", zoom: "fit" })
@@ -340,8 +372,10 @@ export function Live({
                   root={root.current}
                   board={board.current}
                   scale={scale}
-                  hovered={hovered}
+                  hovered={isolated ? undefined : hovered}
                   selected={selected}
+                  isolated={isolated}
+                  isolate={() => setIsolated((was) => !was)}
                   hover={setHovered}
                   select={(element, keep) => setSelected(keep ? (element ?? selected) : element && element === selected ? undefined : element)}
                 />
@@ -755,6 +789,8 @@ function Inspector({
   selected,
   hover,
   select,
+  isolated,
+  isolate,
 }: {
   root: HTMLElement | null
   board: HTMLElement | null
@@ -764,6 +800,8 @@ function Inspector({
   hover: (element?: Element) => void
   /** `keep`: move the selection there even when it is the selected one (⌘-click), never clearing it. */
   select: (element: Element | undefined, keep: boolean) => void
+  isolated: boolean
+  isolate: () => void
 }) {
   const sheet = useRef<HTMLDivElement>(null)
   const under = (x: number, y: number): Element | undefined => {
@@ -824,7 +862,10 @@ function Inspector({
           if (element !== hovered) hover(element)
         }}
         onPointerLeave={() => hover(undefined)}
-        onClick={(event) => select(under(event.clientX, event.clientY), event.metaKey || event.ctrlKey)}
+        onClick={(event) => {
+          if (isolated) return
+          select(under(event.clientX, event.clientY), event.metaKey || event.ctrlKey)
+        }}
       />
       {hoverParts ? (
         <>
@@ -892,7 +933,19 @@ function Inspector({
               {cardOf.style.fontSize} / {cardOf.style.fontWeight}
             </dd>
           </dl>
-          <p className="lb-muted lb-inspect-hint">{shownSelected ? "Hover another to measure, click or ⌘-click it to select it instead. ↑ ↓ parent or child, Esc clears." : "Click to select it."}</p>
+          {shownSelected ? (
+            <button type="button" className="lb-inspect-isolate" aria-pressed={isolated} onClick={isolate} title="Show only this element, where it is (O)">
+              {isolated ? "Show everything" : "Isolate"}
+              <kbd>O</kbd>
+            </button>
+          ) : null}
+          <p className="lb-muted lb-inspect-hint">
+            {isolated
+              ? "Only this element is shown. Esc or O shows the rest."
+              : shownSelected
+                ? "Hover another to measure, click or ⌘-click to select it. ↑ ↓ parent or child, Esc clears."
+                : "Click to select it."}
+          </p>
         </div>,
         board.closest(".lb-stage-wrap")!,
       ) : null}
