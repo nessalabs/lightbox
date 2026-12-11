@@ -154,12 +154,8 @@ export function Live({
     if (holder !== page.documentElement) path.push(holder)
     else if (page.body) path.push(page.body)
     for (const each of path) each.setAttribute("data-lb-path", "")
-    // Zoom so it fills the stage (up to 200%), then bring it to the middle.
-    const box = scope.getBoundingClientRect()
-    const unscaled = page === document ? { width: box.width / scale, height: box.height / scale } : box
-    const fits = Math.min(room.width / Math.max(1, unscaled.width), room.height / Math.max(1, unscaled.height))
-    const level = [...zoomLevels].reverse().find((each) => each <= fits) ?? zoomLevels[0]
-    act({ kind: "zoom", zoom: level })
+    // Fit now means fitting the isolated element (see `fitted`).
+    act({ kind: "zoom", zoom: "fit" })
     return () => {
       holder.removeAttribute("data-lb-isolating")
       scope.removeAttribute("data-lb-solo")
@@ -187,7 +183,24 @@ export function Live({
   const at = family.indexOf(state)
   const stepPart = state.part?.kind === "step" ? state.part : undefined
   const [held, setHeld] = useState<number>()
-  const fitted = workspace.zoom === "fit" ? fitScale(content, room) : workspace.zoom
+  // Isolated, Fit sizes to the element (up to 200%, so a small one is readable) instead of the whole state.
+  const [scopeSize, setScopeSize] = useState<{ width: number; height: number }>()
+  useEffect(() => {
+    setScopeSize(undefined)
+    if (!(scope instanceof (scope?.ownerDocument.defaultView ?? window).HTMLElement)) return
+    const element = scope as HTMLElement
+    const measure = () => setScopeSize({ width: element.offsetWidth, height: element.offsetHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [scope])
+  const fitted =
+    workspace.zoom !== "fit"
+      ? workspace.zoom
+      : scope && scopeSize
+        ? Math.max(0.05, Math.min(2, room.width / Math.max(1, scopeSize.width), room.height / Math.max(1, scopeSize.height)))
+        : fitScale(content, room)
   // While the frame's edge is dragged the zoom holds still, so the edge stays under the pointer; fit catches up on release.
   const scale = held ?? fitted
   // Keep the isolated element in the middle of the stage whenever it or the zoom changes.
