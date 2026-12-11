@@ -1,4 +1,7 @@
 import { fileURLToPath } from "node:url"
+import { componentNames } from "./names.js"
+
+export { componentNames }
 
 const entryId = "virtual:lightbox/entry"
 const resolvedEntry = "\0" + entryId
@@ -13,6 +16,7 @@ const client = fileURLToPath(new URL("./client/main.tsx", import.meta.url))
  */
 export function lightbox(options = {}) {
   const include = [options.include ?? "/src/**/*.states.tsx"].flat()
+  const components = [options.components ?? []].flat()
   const base = normalizeBase(options.base ?? "/__lightbox/")
   const page = pageHtml()
   let root = process.cwd()
@@ -60,7 +64,10 @@ export function lightbox(options = {}) {
         setup,
         `import { mount } from ${JSON.stringify(client)}`,
         `const files = import.meta.glob(${JSON.stringify(include)})`,
-        "mount({ files, setup })",
+        components.length
+          ? `const sources = import.meta.glob(${JSON.stringify(components)}, { query: "?raw", import: "default" })`
+          : "const sources = {}",
+        "mount({ files, setup, sources })",
       ].join("\n")
     },
     configureServer(server) {
@@ -82,23 +89,6 @@ export function lightbox(options = {}) {
       })
     },
   }
-}
-
-/**
- * The components a module declares at its top level: `function Name`, and
- * `const Name =` a function, `memo(…)` or `forwardRef(…)`. The gallery maps a
- * rendered component back to its name and file through these, so it names the
- * app's own components and not a library's.
- */
-export function componentNames(code) {
-  const names = new Set()
-  for (const match of code.matchAll(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Z][A-Za-z0-9_]*)/gm))
-    names.add(match[1])
-  for (const match of code.matchAll(
-    /^(?:export\s+)?const\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*(?:memo|forwardRef|React\.memo|React\.forwardRef|\(|function)/gm,
-  ))
-    names.add(match[1])
-  return [...names]
 }
 
 /** The page the gallery runs in; also written to disk by `lightbox build`. */

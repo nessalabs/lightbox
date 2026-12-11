@@ -1,22 +1,27 @@
 # Lightbox
 
-Every state of a feature on one live page, for React + Vite apps, and a CLI
-that shoots them all for agents.
+Every state and flow of a feature on one live page, for React + Vite apps,
+and a CLI that shoots them all for agents.
 
 Lightbox is a thin alternative to Storybook. It runs inside your app's own
 Vite dev server, so states are drawn with the app's real aliases, CSS and
 plugins, and it starts as fast as the app does. There is no separate manager
-UI, addon bundle or builder.
+UI, addon bundle or builder, and nothing of it reaches a production build.
 
-- **Gallery.** Features are grouped by their title, Storybook style
-  (`"Transcript/Approval card"` sits under Transcript). Every state is drawn
-  side by side at each width, in any theme the app has.
+- **Gallery.** Features are grouped by their title (`"Chat/Composer"` sits
+  under Chat). Each feature shows its states, its flows step by step, and its
+  state matrices, at each width, in any theme the app has.
 - **Live.** Each state is the real component, not a picture: click it, type,
-  drag its edge to resize. Every view has its own URL.
-- **Agents.** `lightbox shoot` draws states headlessly and writes one image per
-  feature or tag holding every state at every width, plus a JSON report of
-  what drew, what failed, the checks each state ran, and the app components
-  each state rendered.
+  drag its edge to resize, walk a flow with ← and →. Every view has a URL.
+- **Layers.** What a state is built from, bottom to top, with an exploded view,
+  and what is wrong with it: a cover that lets what it hides show through, a
+  panel that spills past the edge, two surfaces tied on z-index. Each flow step
+  says which layers opened and closed since the step before.
+- **Coverage.** An inventory names every feature's states and flows; the
+  gallery and `lightbox coverage` show what is drawn and what is still a gap.
+- **Agents.** `lightbox shoot` draws everything headlessly into one image per
+  feature (and per whole-page flow), with a JSON report of what drew, what
+  failed, the checks each state ran, its components and its layers.
 
 ## Set up
 
@@ -29,16 +34,24 @@ pnpm add -D github:nessalabs/lightbox
 import { lightbox } from "@nessalabs/lightbox/vite"
 
 export default defineConfig({
-  plugins: [react(), lightbox({ setup: "/src/lightbox.setup.tsx" })],
+  plugins: [
+    react(),
+    lightbox({
+      setup: "/src/lightbox.setup.tsx",
+      // Optional: the app's component source, for component coverage.
+      components: ["/src/**/*.tsx", "!/src/**/*.states.tsx", "!/src/**/*.test.tsx"],
+    }),
+  ],
 })
 ```
 
 The setup module (optional) imports the app's global CSS and fonts, names its
-themes and default widths, and wraps every state in the providers or surface
-it needs:
+themes and default widths, wraps every state in the providers or surface it
+needs, says how the app marks its layers, and holds the inventory:
 
 ```tsx
 import type { Setup } from "@nessalabs/lightbox"
+import { inventory } from "./lightbox.inventory"
 import "./styles.css"
 
 export default {
@@ -48,6 +61,8 @@ export default {
   ],
   widths: [320, 480, 720],
   wrap: (state) => <div className="surface">{state}</div>,
+  layers: { selector: ".sidebar, .chat-pane, .artifact-panel" },
+  inventory,
 } satisfies Setup
 ```
 
@@ -56,60 +71,149 @@ Run the dev server and open `/__lightbox/`.
 ## Write states
 
 A `*.states.tsx` file beside the component. The default export names the
-feature; each named export is one state, in the order written.
+feature; each named export is one entry, in the order written.
 
 ```tsx
-import type { Feature, State } from "@nessalabs/lightbox"
+import { flow, matrix, page, todo, type Feature, type State } from "@nessalabs/lightbox"
 
-export default {
-  title: "Transcript/Approval card",
-  widths: [320, 480, 720],
-  tags: ["approval"],
-} satisfies Feature
+export default { title: "Chat/Composer", about: "Where a message is written and sent." } satisfies Feature
 
-export const PlainCommand: State = {
-  render: () => <ApprovalCard approval={plain} />,
+// A state: a function, or an object with render, play and tags.
+export const Empty = () => <Composer />
+
+export const SendFailed: State = {
+  tags: ["error"],
+  render: () => <Composer draft="Hello" failure="offline" />,
+  play: async ({ find, check }) => check("Says the message was not sent", (await find(".send-failed")) !== null),
 }
 
-export const LongScriptFolded: State = {
-  tags: ["gist", "APPROVAL-003/long-script"],
-  render: () => <ApprovalCard approval={longScript} />,
-  play: async ({ canvas, check }) => {
-    const more = canvas.querySelector(".show-all")
-    check("Folds a long script behind Show All", more !== null)
-  },
-}
+// A flow: a start and the steps a person takes, each step its own frame.
+export const SendAMessage = flow(() => <Composer />, {
+  Empty: () => {},
+  Typed: ({ type }) => type("textarea", "Ship it"),
+  Sent: ({ press }) => press("Send"),
+})
+
+// A matrix: every combination of some props.
+export const Sizes = matrix({ size: ["sm", "md", "lg"], busy: [false, true] }, (props) => <SendButton {...props} />)
+
+// A gap: known to exist, not drawn yet. Shown and counted by coverage.
+export const Offline = todo("needs a gateway that drops")
 ```
 
 - `render` is called once per frame, so each frame builds its own fixture.
-- `play` runs after the state is drawn. `check(said, holds)` records a check
-  and fails the state when it does not hold. Throwing fails it too.
-- `tags` are free-form. Use them to cut across features: every state tagged
-  `deadline`, every state for one spec rule.
+- A frame fails when drawing, or a flow step, takes over 10 s (30 s for a
+  page); a heavy state, or a whole feature (its flows and matrices included),
+  sets its own `timeout`.
+- `play` and every flow step get helpers that wait for what they act on:
+  `find`, `has`, `gone`, `click`, `press` (a button, link, tab, menu item or
+  option by its text or label), `hover`, `type`, `key("Mod+k")` (`Mod` is ⌘ on a Mac, Control elsewhere), `wait`, and
+  `check(said, holds)`, which fails the state when it does not hold. A target
+  is a selector, an element, or `{ text, among }`: the element whose text or
+  label is `text`, among those matching the selector `among`.
+- A flow step's frame is drawn fresh and taken through every step up to it, so
+  any step opens live on its own, and one step failing says which.
+- `tags` are free-form: `error`, `empty`, `loading`, or a spec rule such as
+  `APPROVAL-003/long-script`, which `--junit` reports.
+
+### Whole pages
+
+`page(url)` draws a whole page of the app in a frame, for flows that cross
+features: open a chat, open its artifact, answer a question.
+
+```tsx
+export const OpenAnArtifact = flow(page("/index.html", { height: 800, ready: ".app" }), {
+  Opened: () => {},
+  "Picked a chat": ({ press }) => press("Release notes"),
+  "Artifact open": ({ press }) => press("Open artifact"),
+})
+
+// Many places on one page, each reached on its own: a matrix whose render is
+// a page, and whose play gets each cell's values.
+export const Sections = matrix({ section: ["Appearance", "Workspace"] }, page("/index.html"), {
+  play: ({ press }, { section }) => press(section),
+})
+```
+
+Pages share the gallery's origin, so what one stores in `localStorage` the
+next one reads in the gallery; the CLI shoots each whole-page entry in a
+browser context of its own, so its images start clean.
+
+A page boots the whole app, tens of megabytes, so Lightbox keeps few alive:
+the gallery holds at most three at once (`?pages=N`), draws them only near the
+viewport and lets them go once scrolled far away, and draws a whole-page flow's
+steps as thumbnails. The CLI shoots a whole-page flow from one run, step by
+step, so the page boots once, not once per step.
+
+## Layers
+
+Turn on **Layers** in the top bar, or open a state live, to read its layers:
+the page, then every surface painted over another. A layer is an element the
+app marks (`setup.layers.selector`, or `data-lightbox-layer="Name"`), a
+dialog, a popover, a floating menu, listbox or tooltip, a fixed overlay, or a
+large positioned element raised by z-index. Reading looks at every element's
+style once and asks the browser for the layers' boxes, about 16 ms on a whole
+app window, and only when asked.
+
+It reports:
+
+- **shows through**: a layer with no opaque fill over another layer's content;
+- **spills**: a layer partly in view that reaches past the edge;
+- **tie**: two overlapping layers with the same z-index, ordered only by the
+  document.
+
+Elements that take no pointer (a grain, a glow) are decorative and never
+reported. A layer is measured where it shows, and the browser does the
+measuring: an IntersectionObserver gives each layer's box cut by whatever
+really clips it (containing blocks, transforms and containment included), so
+Lightbox does not rebuild CSS's clipping rules itself. A layer clipped away, or
+transparent or hidden, is left out. A dialog or popover in the top layer is
+clipped only by the window, so its own box is used. A frame that fails still
+reports the layers it reached; one that times out does not. When the browser
+does not answer in time (a page far out of view), the reading says how many
+layers it measured unclipped. Where
+a see-through layer sits inside an opaque one, what that opaque layer covers
+does not count as showing through.
+
+A frame is read where its motion lands: after `play` and each step, Lightbox
+waits for the transitions under it that end, and the CLI asks pages for reduced
+motion unless `--motion` is given.
+
+## Coverage
+
+The inventory is the list of what there should be: each feature by title, and
+the names of its states and flows. An entry is mapped when a states file
+draws an entry, a matrix cell or a flow step by that name (export name or
+`name`, ignoring case and spaces); a `todo()` is a gap. A feature the inventory leaves out counts what its file
+declares.
+
+```ts
+export const inventory = {
+  "Chat/Composer": ["Empty", "Send a message", "Send failed", "Offline"],
+  "Settings/Accounts": ["Signed out", "Signed in", "Sign-in expired"],
+} satisfies Inventory
+```
 
 ## CLI
 
 ```sh
-lightbox list [--feature <f>]... [--tag <t>] [--components] [--json]
-lightbox shoot [--feature <f>]... [--tag <t>] [--state <id>]... [--width 320,480]
-               [--theme dark,light] [--out .lightbox] [--each] [--junit <file>]
+lightbox list     [--feature <f>]... [--tag <t>] [--components] [--json]
+lightbox shoot    [--feature <f>]... [--tag <t>] [--state <id>]... [--width 320,480]
+                  [--theme dark,light] [--out .lightbox] [--each] [--layers] [--junit <file>]
+lightbox coverage [--components] [--json] [--min <percent>]
 ```
 
-- `list` prints features, states and tags. `--components` draws each state
-  once and names the app's own components it rendered, with their files (a
-  library's components are left out).
-- `shoot` writes `<out>/<feature>.<theme>.png`, one image with every state at
-  every width; `--tag` puts every state with that tag on one image instead.
-  `--each` also writes one image per frame, `<out>/<feature>/<state>@<width>.<theme>.png`.
-  `report.json` holds each frame's status, time, checks and components.
-  The exit code is 1 when any frame failed.
-- `--width 390` asks for every state at one width only.
+- `shoot` writes `<out>/<feature>.<theme>.png` with every state, flow step
+  and matrix cell, `<out>/<flow>.<theme>.png` for each whole-page flow, and one
+  image for each other whole-page state or cell.
+  `--each` also writes one image per frame. `report.json` holds each frame's
+  status, time, checks, components and, with `--layers`, its layers and their
+  issues. The exit code is 1 when any frame failed.
+- `coverage` prints each feature's mapped and missing names; `--components`
+  also lists the app's components no state draws; `--min 80` fails below 80%.
 - `--url http://localhost:5173/__lightbox/` reuses a running dev server;
   otherwise Lightbox starts Vite in the current folder and stops it after.
-- `--junit <file>` writes one JUnit case per state tagged like a rule
-  (`APPROVAL-003` or `APPROVAL-003/scenario`), named
-  `[APPROVAL-003|test|scenario] Feature / State`, for spec-test's
-  `receipt junit` or any CI. Lightbox does not need spec-test.
+- `--junit <file>` writes one JUnit case per state tagged like a rule.
 
 Playwright is resolved from the app's own dependencies. Set
 `LIGHTBOX_CHROMIUM` to a browser binary to use one Playwright did not install.
@@ -120,6 +224,15 @@ The Vite plugin serves `/__lightbox/` from the dev server and adds a virtual
 module that globs the state files. In development it also marks each
 top-level component of the app's own `.tsx` files with its name and file, so
 the gallery can name the components a state rendered by walking React's tree.
-A frame is settled when it has drawn, fonts are in, and `play` has finished;
-`window.__lightbox.settled()` resolves when every frame on the page has, which
-is what the CLI waits on before it captures.
+
+Each frame's life is one reducer (`src/client/run.ts`): drawing, playing,
+then drawn or failed, exactly once. Every run of a frame is a new version, so
+a late result from a run that was replaced (React starting an effect twice, a
+redraw) is dropped. `test/run.test.mjs` checks every event sequence. A frame
+fails when drawing, or any one flow step, takes over 10 s (30 s on a page),
+rather than holding a run open. Each mount of a frame settles its own handle;
+`window.__lightbox.settled(deadline)` resolves once no open frame is pending,
+reporting any still pending at the deadline as failed, and the CLI checks the
+result against every state it asked for, so one that never drew fails too. A
+states file that fails to load, or the gallery itself crashing, fails the run;
+an uncaught error inside the app is printed but fails only the frames it broke.
