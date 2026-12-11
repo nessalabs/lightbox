@@ -9,6 +9,17 @@ import { fitScale, tabs, typing, zoomLevels, type Tab, type Workspace, type Work
 
 const stagePad = 40
 
+const speeds = [1, 0.5, 0.25, 0.1] as const
+type Speed = (typeof speeds)[number]
+
+/** The motion running inside a state: every animation and transition under its root, in whichever document the state lives. */
+function motionUnder(root: HTMLElement): Animation[] {
+  return root.ownerDocument.getAnimations().filter((animation) => {
+    const target = (animation.effect as KeyframeEffect | null)?.target
+    return !!target && (root.ownerDocument !== document || root.contains(target))
+  })
+}
+
 const tabNames: Record<Tab, string> = { layers: "Layers", components: "Components", checks: "Checks", details: "Details" }
 
 type Go = (next: Partial<Shown>) => void
@@ -45,6 +56,12 @@ export function Live({
   const [lit, setLit] = useState<number>()
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState("")
+  const [speed, setSpeed] = useState<Speed>(1)
+  const replay = () => {
+    setLayers(undefined)
+    setResult(undefined)
+    setRound((n) => n + 1)
+  }
   const [comparing, setComparing] = useState(false)
   const [content, setContent] = useState({ width: 0, height: 0 })
   const [shownWidth, setShownWidth] = useState(width)
@@ -83,6 +100,7 @@ export function Live({
       else if (event.key === "ArrowLeft" && at > 0) go({ route: { view: "state", state: family[at - 1].id } })
       else if (event.key === "=" || event.key === "+") act({ kind: "zoom-in", from: scale })
       else if (event.key === "-") act({ kind: "zoom-out", from: scale })
+      else if (event.key === "r" || event.key === "R") replay()
       else if (event.shiftKey && event.code === "Digit1") act({ kind: "zoom", zoom: "fit" })
       else if (event.shiftKey && event.code === "Digit0") act({ kind: "zoom", zoom: 1 })
       else if (!event.shiftKey) {
@@ -93,6 +111,16 @@ export function Live({
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
   }, [state.widths, family, at, go, act, scale])
+  useEffect(() => {
+    let frame = 0
+    const apply = () => {
+      const at = root.current
+      if (at) for (const animation of motionUnder(at)) if (animation.playbackRate !== speed) animation.playbackRate = speed
+      if (speed !== 1) frame = requestAnimationFrame(apply)
+    }
+    apply()
+    return () => cancelAnimationFrame(frame)
+  }, [speed, round])
   const reading = useRef(0)
   useEffect(() => () => void (reading.current = -1), [])
   const read = () => {
@@ -151,21 +179,23 @@ export function Live({
               </button>
             ))}
           </div>
+          <div className="lb-pills" role="group" aria-label="Animation speed" title="Animation speed: slow the state's motion down to watch it">
+            {speeds.map((each) => (
+              <button key={each} type="button" className="lb-pill" aria-pressed={each === speed} onClick={() => setSpeed(each)}>
+                {each === 1 ? "1×" : `${each}×`}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            className="lb-icon-button"
-            aria-label="Redraw"
-            title="Redraw"
-            onClick={() => {
-              setLayers(undefined)
-              setResult(undefined)
-              setRound((n) => n + 1)
-            }}
+            className="lb-replay"
+            title="Replay: draw the state again from the start and watch it move (R)"
+            onClick={replay}
           >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <path d="M13 8a5 5 0 1 1-1.6-3.7" />
-              <path d="M13 2.5v3h-3" />
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4.5 2.8v10.4a.6.6 0 0 0 .9.5l8.2-5.2a.6.6 0 0 0 0-1L5.4 2.3a.6.6 0 0 0-.9.5Z" />
             </svg>
+            Replay
           </button>
         </div>
       </div>

@@ -15,7 +15,10 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   drag its edge to resize, walk a flow with ← and →. It sits on a canvas you
   zoom like a design tool (Fit, 100%, `-` and `=`, ⇧1 fits, ⇧0 is actual
   size), with a details panel below it: Layers (with an exploded view),
-  Components, Checks and Details. Every view has a URL.
+  Components, Checks and Details. **Replay** (`R`) draws the state again from
+  the start so you can watch it move, at 1×, 0.5×, 0.25× or 0.1× speed (CSS
+  animations, transitions and Web Animations; motion a script drives frame by
+  frame keeps its own pace). Every view has a URL.
 - **Workspace.** The features sidebar lists every state, step and cell of the
   open feature; click one to see it full size. The sidebar (`[`) and the
   details panel (`]`) each hide and show; `\` hides or shows both. The chrome follows the app's dark or light

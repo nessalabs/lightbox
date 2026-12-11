@@ -816,6 +816,25 @@ html.lb-sheet-mode #lightbox-root {
   gap: 8px;
 }
 
+.lb-app .lb-live-tools .lb-replay {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--lb-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.lb-app .lb-live-tools .lb-replay:hover {
+  filter: brightness(1.08);
+}
+
 .lb-stepper {
   display: flex;
   align-items: center;
