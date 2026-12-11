@@ -18,14 +18,16 @@ export function todo(note, options = {}) {
 
 export function page(url, options = {}) {
   const height = options.height ?? 720
-  const render = () =>
-    createElement("iframe", {
-      src: url,
-      title: url,
-      "data-lightbox-page": url,
+  const render = (cell) => {
+    const src = typeof url === "function" ? url(cell ?? {}) : url
+    return createElement("iframe", {
+      src,
+      title: src,
+      "data-lightbox-page": src,
       "data-lightbox-ready": options.ready,
       style: { display: "block", width: "100%", height, border: 0, background: "transparent" },
     })
+  }
   render.lightboxPage = { url, height }
   return render
 }

@@ -171,8 +171,16 @@ export declare function matrix<Axes extends Record<string, readonly unknown[]>>(
   render: (cell: Cell<Axes>) => ReactNode,
   options?: MatrixOptions<Axes>,
 ): Matrix
-/** A whole page of the app, such as "/desktop.html", in a frame; helpers then act inside it. */
+/**
+ * A whole page of the app, such as "/desktop.html", in a frame; helpers then
+ * act inside it. As a matrix's render, `url` may be a function of the cell,
+ * as in `page(({ view }) => \`/settings.html?view=\${view}\`)`.
+ */
 export declare function page(url: string, options?: PageOptions): () => ReactNode
+export declare function page<Cell extends Record<string, unknown>>(
+  url: (cell: Cell) => string,
+  options?: PageOptions,
+): (cell: Cell) => ReactNode
 /** A state or flow still to draw. */
 export declare function todo(note?: string, options?: { readonly name?: string }): Todo
 export declare function defineFeature(feature: Feature): Feature

@@ -93,3 +93,26 @@ test("a matrix drawn by a page() is a page per cell, and play gets the cell", as
   for (const state of loaded.states) await state.state.play({})
   assert.deepEqual(played, ["Appearance", "Workspace"])
 })
+
+test("a page() url can come from the cell", () => {
+  const exports = {
+    default: { title: "Settings" },
+    Views: matrix({ view: ["a", "b"] }, page(({ view }) => `/s.html?view=${view}`, { height: 500 })),
+  }
+  const loaded = loadFile("/src/settings.states.tsx", exports, setup)
+  assert.ok(!(loaded instanceof Error))
+  assert.deepEqual(loaded.states.map((state) => state.page?.height), [500, 500])
+  assert.deepEqual(loaded.states.map((state) => state.state.render().props.src), ["/s.html?view=a", "/s.html?view=b"])
+})
+
+test("coverage counts a matrix cell or a flow step named by the inventory", () => {
+  const exports = {
+    default: { title: "Window" },
+    Views: matrix({ view: ["Agents overview", "Quick switcher"] }, () => null),
+    Open: flow(() => null, { "Picked a chat": () => {} }),
+  }
+  const loaded = loadFile("/src/window.states.tsx", exports, setup)
+  const report = coverage([loaded], { Window: ["Agents overview", "Picked a chat", "Places"] })
+  assert.deepEqual(report.rows[0].missing, ["Places"])
+  assert.deepEqual(report.rows[0].extra, [])
+})

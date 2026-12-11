@@ -47,7 +47,7 @@ export interface LoadedState {
 }
 
 export interface PageMark {
-  readonly url: string
+  readonly url: string | ((cell: Record<string, unknown>) => string)
   readonly height: number
 }
 
@@ -114,7 +114,7 @@ export function label(value: unknown): string {
 /** A render made by `page()`: drawn as a frame of its own document. */
 export function pageOf(render: unknown): PageMark | undefined {
   const mark = (render as { lightboxPage?: PageMark }).lightboxPage
-  return mark && typeof mark.url === "string" ? mark : undefined
+  return mark && (typeof mark.url === "string" || typeof mark.url === "function") ? mark : undefined
 }
 
 /** Reads one states file's exports into a feature, its entries and the frames they draw, in export order. */
@@ -270,7 +270,12 @@ export function coverage(features: readonly Loaded[], inventory: Inventory = {})
     const title = known.get(key) ?? given
     const feature = byTitle.get(key)
     const entries = feature?.entries ?? []
-    const named = (entry: Entry) => [slug(entry.name), slug(entry.exportName)]
+    const named = (entry: Entry) => [
+      slug(entry.name),
+      slug(entry.exportName),
+      ...(entry.kind === "matrix" ? entry.cells.map((cell) => slug(cell.name)) : []),
+      ...(entry.kind === "flow" ? entry.steps.map((step) => slug(step.name)) : []),
+    ]
     const drawn = entries.filter((entry) => entry.kind !== "todo")
     const wanted = Object.hasOwn(inventory, title) ? inventory[title] : entries.map((entry) => entry.name)
     const mapped = wanted.filter((name) => drawn.some((entry) => named(entry).includes(slug(name))))

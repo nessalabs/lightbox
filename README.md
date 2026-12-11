@@ -165,8 +165,8 @@ reported.
 
 The inventory is the list of what there should be: each feature by title, and
 the names of its states and flows. An entry is mapped when a states file
-draws an entry by that name (export name or `name`, ignoring case and spaces);
-a `todo()` is a gap. A feature the inventory leaves out counts what its file
+draws an entry, a matrix cell or a flow step by that name (export name or
+`name`, ignoring case and spaces); a `todo()` is a gap. A feature the inventory leaves out counts what its file
 declares.
 
 ```ts
