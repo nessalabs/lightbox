@@ -455,10 +455,6 @@ export function Live({
                 {each === 1 ? "Normal" : `${each}×`}
               </MenuItem>
             ))}
-            <MenuLabel>
-              {!result ? "Drawing…" : result.status.kind === "failed" ? "Failed to draw" : `Drew in ${result.status.ms} ms`}
-              {family.length > 1 ? ` · state ${at + 1} of ${family.length} (← →)` : ""}
-            </MenuLabel>
           </Menu>
           <button
             type="button"
