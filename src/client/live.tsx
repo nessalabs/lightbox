@@ -372,53 +372,46 @@ export function Live({
           {state.part ? <span>{state.part.entryName}</span> : null}
           <strong>{stepPart ? `${stepPart.index + 1}. ${state.name}` : state.name}</strong>
         </nav>
-        <span className="lb-live-status" title={result?.status.kind === "failed" ? result.status.message : undefined}>
-          <i className="lb-dot" data-tone={!result ? "wait" : result.status.kind === "failed" ? "bad" : "good"} />
-          {!result ? "Drawing" : result.status.kind === "failed" ? "Failed" : `${result.status.ms} ms`}
-        </span>
+        {result?.status.kind === "failed" ? (
+          <span className="lb-live-status" title={result.status.message}>
+            <i className="lb-dot" data-tone="bad" />
+            Failed
+          </span>
+        ) : null}
         <div className="lb-live-tools">
-          {family.length > 1 ? (
-            <div className="lb-stepper" role="group" aria-label="Siblings">
-              <button type="button" className="lb-icon-button" disabled={at <= 0} onClick={() => go({ route: { view: "state", state: family[at - 1].id } })} aria-label="Previous" title="Previous (←)">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                  <path d="M10 3.5 5.5 8l4.5 4.5" />
-                </svg>
-              </button>
-              <span>
-                {at + 1} / {family.length}
+          <Menu
+            label={
+              <span className="lb-width-label">
+                {shownWidth}
+                {media.length > 0 ? <span className="lb-muted">{rangeLabel(media, shownWidth)}</span> : null}
               </span>
-              <button type="button" className="lb-icon-button" disabled={at >= family.length - 1} onClick={() => go({ route: { view: "state", state: family[at + 1].id } })} aria-label="Next" title="Next (→)">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                  <path d="M6 3.5 10.5 8 6 12.5" />
-                </svg>
-              </button>
-            </div>
-          ) : null}
-          <div className="lb-pills" role="group" aria-label="Width">
+            }
+            title="Width: the state's own widths and the app's breakpoints"
+          >
+            <MenuLabel>Widths</MenuLabel>
             {state.widths.map((each, index) => (
-              <button key={each} type="button" className="lb-pill" aria-pressed={each === width} title={`${each} px (${index + 1})`} onClick={() => setWidth(each)}>
-                {each}
-              </button>
+              <MenuItem key={each} kind="radio" checked={each === shownWidth} onPick={() => setWidth(each)}>
+                <span className="lb-breakpoint">
+                  {each} px<kbd>{index + 1}</kbd>
+                </span>
+              </MenuItem>
             ))}
-          </div>
-          {media.length > 0 ? (
-            <Menu label={rangeLabel(media, shownWidth)} title="The app's breakpoints: the widths where its media queries change. Pick one to draw the state there.">
-              <MenuLabel>Breakpoints in the app's CSS</MenuLabel>
-              {media.map((each) => (
-                <MenuItem key={each.width} kind="radio" checked={shownWidth === each.width} onPick={() => setWidth(each.width)}>
-                  <span className="lb-breakpoint" title={each.said}>
-                    {each.width} px
-                  </span>
-                </MenuItem>
-              ))}
-              {!state.page ? <MenuLabel>Media queries follow the window, so only whole-page states change at these widths.</MenuLabel> : null}
-              {containers > 0 ? (
-                <MenuLabel>
-                  Also {containers} container query width{containers > 1 ? "s" : ""}, which follow each container's own width.
-                </MenuLabel>
-              ) : null}
-            </Menu>
-          ) : null}
+            {media.length > 0 ? (
+              <>
+                <MenuLabel>Breakpoints in the app's CSS</MenuLabel>
+                {media
+                  .filter((each) => !state.widths.includes(each.width))
+                  .map((each) => (
+                    <MenuItem key={each.width} kind="radio" checked={shownWidth === each.width} onPick={() => setWidth(each.width)}>
+                      <span className="lb-breakpoint" title={each.said}>
+                        {each.width} px
+                      </span>
+                    </MenuItem>
+                  ))}
+                {!state.page ? <MenuLabel>Media queries follow the window, so only whole-page states change at these widths.</MenuLabel> : null}
+              </>
+            ) : null}
+          </Menu>
           {scope ? (
             <button type="button" className="lb-scope-chip" title="Show everything again (Esc)" onClick={() => setScope(undefined)}>
               Inside <b>{ownerOf(scope)?.name ?? `<${scope.tagName.toLowerCase()}>`}</b>
@@ -440,13 +433,32 @@ export function Live({
               <path d="M2 14h3M2 14v-3M14 2h-3M14 2v3" opacity="0.6" />
             </svg>
           </button>
-          <Menu label={speed === 1 ? "Speed" : `${speed}×`} title="Slow the state's motion down to watch it">
+          {speed !== 1 ? (
+            <button type="button" className="lb-speed-chip" title="Playing slowed down: click for normal speed" onClick={() => setSpeed(1)}>
+              {speed}×
+            </button>
+          ) : null}
+          <Menu
+            plain
+            title="More"
+            label={
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="3.5" cy="8" r="1.2" />
+                <circle cx="8" cy="8" r="1.2" />
+                <circle cx="12.5" cy="8" r="1.2" />
+              </svg>
+            }
+          >
             <MenuLabel>Animation speed</MenuLabel>
             {speeds.map((each) => (
               <MenuItem key={each} kind="radio" checked={each === speed} onPick={() => setSpeed(each)}>
                 {each === 1 ? "Normal" : `${each}×`}
               </MenuItem>
             ))}
+            <MenuLabel>
+              {!result ? "Drawing…" : result.status.kind === "failed" ? "Failed to draw" : `Drew in ${result.status.ms} ms`}
+              {family.length > 1 ? ` · state ${at + 1} of ${family.length} (← →)` : ""}
+            </MenuLabel>
           </Menu>
           <button
             type="button"

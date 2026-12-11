@@ -1743,6 +1743,7 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-menu-label {
+  max-width: 240px;
   padding: 6px 8px 4px;
   font-size: 11px;
   color: var(--lb-muted);
@@ -2075,4 +2076,32 @@ html.lb-sheet-mode #lightbox-root {
   align-items: baseline;
   gap: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+.lb-width-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-width-label .lb-muted {
+  font-size: 11px;
+}
+
+.lb-breakpoint kbd {
+  margin-left: 10px;
+  font: 10px var(--lb-mono);
+  color: var(--lb-muted);
+}
+
+.lb-app .lb-speed-chip {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--lb-accent-soft);
+  color: var(--lb-accent);
+  font: 600 12px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
 }

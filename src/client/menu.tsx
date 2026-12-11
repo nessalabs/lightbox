@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 /** A small popover behind one button: closes on a click outside or Escape. */
-export function Menu({ label, title, children }: { label: ReactNode; title: string; children: ReactNode }) {
+export function Menu({ label, title, children, plain }: { label: ReactNode; title: string; children: ReactNode; plain?: boolean }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -21,11 +21,21 @@ export function Menu({ label, title, children }: { label: ReactNode; title: stri
   }, [open])
   return (
     <div className="lb-menu" ref={box}>
-      <button type="button" className="lb-menu-button" aria-expanded={open} aria-haspopup="true" title={title} onClick={() => setOpen((was) => !was)}>
+      <button
+        type="button"
+        className={plain ? "lb-menu-button lb-icon-button" : "lb-menu-button"}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={plain ? title : undefined}
+        title={title}
+        onClick={() => setOpen((was) => !was)}
+      >
         {label}
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-          <path d="M2.5 4 5 6.5 7.5 4" />
-        </svg>
+        {plain ? null : (
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+            <path d="M2.5 4 5 6.5 7.5 4" />
+          </svg>
+        )}
       </button>
       {open ? (
         <div className="lb-menu-pop" role="menu">

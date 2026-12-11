@@ -36,6 +36,12 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   from that menu. Media queries follow the window, so they change whole
   pages; container query widths are counted but not offered, since they
   follow each container's own width.
+- **Live bar.** Kept to what you reach for: where you are, one Width menu
+  (the state's widths, `1`–`9`, and the app's breakpoints, with the range
+  you are in beside the width), Inspect, More and Replay. More holds the
+  animation speed (a chip shows while it is slowed; click it for normal)
+  and how long the state took to draw. `←` `→` still step between a
+  state's siblings; a failed draw still shows in the bar.
 - **Inspect** (`I`, or the arrow button in the live bar). Hover anything in
   a state to see its margin (orange), padding (green), content box (blue),
   size and the component that drew it; click to select it, then hover
