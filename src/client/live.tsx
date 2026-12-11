@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { Frame, componentBoxes, type Settled, type UsedComponent } from "./frame"
@@ -180,12 +180,26 @@ export function Live({
   const path = feature.feature.title.split("/")
   const change = layers && before ? layerChange(before.layers, layers.layers) : undefined
   const file = feature.file.replace(/^\//, "")
-  // How many times each component is drawn on screen, read once per drawing.
-  const drawnCounts = useMemo(() => {
+  // How many times each component is drawn on screen. Counted when the
+  // Components tab shows, and again a moment later and whenever the pointer
+  // comes back to the list, since a page can keep laying out after it settles.
+  const [drawnCounts, setDrawnCounts] = useState<Map<string, number>>()
+  const recount = () => {
     const at = root.current
-    if (!result || !at) return undefined
-    return new Map(result.components.map((used) => [used.name + used.file, componentBoxes(at, used).length]))
-  }, [result])
+    if (!result || !at || !at.isConnected) return setDrawnCounts(undefined)
+    setDrawnCounts(new Map(result.components.map((used) => [used.name + used.file, componentBoxes(at, used).length])))
+  }
+  useEffect(() => {
+    setDrawnCounts(undefined)
+    if (!result || !workspace.panel || workspace.tab !== "components") return
+    const frame = requestAnimationFrame(recount)
+    const later = setTimeout(recount, 700)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(later)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, workspace.panel, workspace.tab])
   const countOf = (used: UsedComponent) => drawnCounts?.get(used.name + used.file)
   return (
     <div className="lb-live">
@@ -449,7 +463,7 @@ export function Live({
                       </div>
                     ) : null}
                   </div>
-                  <ul className="lb-components">
+                  <ul className="lb-components" onPointerEnter={recount}>
                     {result.components
                       .filter((used) => !onScreenOnly || !drawnCounts || (countOf(used) ?? 0) > 0)
                       .filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase()))
