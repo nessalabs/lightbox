@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
-import { Frame, componentBoxes, type Settled, type UsedComponent } from "./frame"
+import { Frame, componentBoxes, ownerOf, type Settled, type UsedComponent } from "./frame"
+import { gaps, grow, negate, px, type Rect, type Sides } from "./inspect"
 import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
@@ -87,6 +89,9 @@ export function Live({
   const [layers, setLayers] = useState<Layers>()
   const [before, setBefore] = useState<Layers>()
   const [lit, setLit] = useState<number>()
+  const [inspecting, setInspecting] = useState(false)
+  const [hovered, setHovered] = useState<Element>()
+  const [selected, setSelected] = useState<Element>()
   const [picked, setPicked] = useState<UsedComponent>()
   const [peeked, setPeeked] = useState<UsedComponent>()
   const same = (a?: UsedComponent, b?: UsedComponent) => !!a && !!b && a.name === b.name && a.file === b.file
@@ -95,10 +100,21 @@ export function Live({
   useEffect(() => {
     setPicked(undefined)
     setPeeked(undefined)
+    setHovered(undefined)
+    setSelected(undefined)
   }, [state.id, round])
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState("")
   const [speed, setSpeed] = useState<Speed>(1)
+  const inspectingRef = useRef(inspecting)
+  inspectingRef.current = inspecting
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const toggleInspect = () => {
+    setInspecting((was) => !was)
+    setHovered(undefined)
+    setSelected(undefined)
+  }
   const replay = () => {
     setLayers(undefined)
     setResult(undefined)
@@ -146,6 +162,16 @@ export function Live({
       else if (event.key === "=" || event.key === "+") act({ kind: "zoom-in", from: scale })
       else if (event.key === "-") act({ kind: "zoom-out", from: scale })
       else if (event.key === "r" || event.key === "R") replay()
+      else if (event.key === "i" || event.key === "I") toggleInspect()
+      else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && inspectingRef.current && selectedRef.current) {
+        event.preventDefault()
+        const at = selectedRef.current
+        const next = event.key === "ArrowUp" ? at.parentElement : at.firstElementChild
+        if (next && root.current?.contains(next)) setSelected(next)
+      } else if (event.key === "Escape" && inspectingRef.current) {
+        if (selectedRef.current) setSelected(undefined)
+        else toggleInspect()
+      }
       else if (event.shiftKey && event.code === "Digit1") act({ kind: "zoom", zoom: "fit" })
       else if (event.shiftKey && event.code === "Digit0") act({ kind: "zoom", zoom: 1 })
       else if (!event.shiftKey) {
@@ -245,6 +271,19 @@ export function Live({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="lb-icon-button lb-inspect-toggle"
+            aria-pressed={inspecting}
+            aria-label="Inspect"
+            title="Inspect: hover to see margin and padding, click to select, hover another to measure; ↑ selects the parent (I)"
+            onClick={toggleInspect}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <path d="M3 2.5l9 4.2-3.8 1.4L6.8 12z" strokeLinejoin="round" />
+              <path d="M2 14h3M2 14v-3M14 2h-3M14 2v3" opacity="0.6" />
+            </svg>
+          </button>
           <Menu label={speed === 1 ? "Speed" : `${speed}×`} title="Slow the state's motion down to watch it">
             <MenuLabel>Animation speed</MenuLabel>
             {speeds.map((each) => (
@@ -296,6 +335,17 @@ export function Live({
               />
               {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={root.current} board={board.current} scale={scale} /> : null}
               {marked && lit === undefined ? <Marks used={marked} root={root.current} board={board.current} scale={scale} /> : null}
+              {inspecting ? (
+                <Inspector
+                  root={root.current}
+                  board={board.current}
+                  scale={scale}
+                  hovered={hovered}
+                  selected={selected}
+                  hover={setHovered}
+                  select={(element) => setSelected(element && element === selected ? undefined : element)}
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -656,6 +706,195 @@ function Marks({ used, root, board, scale }: { used: UsedComponent; root: HTMLEl
           ) : null}
         </div>
       ))}
+    </>
+  )
+}
+
+/** An element's box in the board's unscaled pixels: a whole page's are already unscaled and only move by its iframe; the rest shrink back by the zoom. */
+function onBoard(rect: DOMRect, root: HTMLElement, board: HTMLElement, scale: number): Rect {
+  const frame = root.ownerDocument === document ? null : root.ownerDocument.defaultView?.frameElement
+  const holder = board.getBoundingClientRect()
+  if (frame) {
+    const outer = frame.getBoundingClientRect()
+    return { x: (outer.x - holder.x) / scale + rect.x, y: (outer.y - holder.y) / scale + rect.y, width: rect.width, height: rect.height }
+  }
+  return { x: (rect.x - holder.x) / scale, y: (rect.y - holder.y) / scale, width: rect.width / scale, height: rect.height / scale }
+}
+
+function sidesOf(style: CSSStyleDeclaration, what: "margin" | "padding" | "border"): Sides {
+  const read = (side: string) => parseFloat(style.getPropertyValue(what === "border" ? `border-${side}-width` : `${what}-${side}`)) || 0
+  return { top: read("top"), right: read("right"), bottom: read("bottom"), left: read("left") }
+}
+
+const sidesText = (sides: Sides) =>
+  sides.top === sides.bottom && sides.left === sides.right
+    ? sides.top === sides.left
+      ? px(sides.top)
+      : `${px(sides.top)} ${px(sides.left)}`
+    : `${px(sides.top)} ${px(sides.right)} ${px(sides.bottom)} ${px(sides.left)}`
+
+/** What the Inspect tool shows about one element. */
+function describe(element: Element) {
+  const style = element.ownerDocument.defaultView!.getComputedStyle(element)
+  const owner = ownerOf(element)
+  const tag = element.tagName.toLowerCase()
+  return { style, owner, tag, margin: sidesOf(style, "margin"), padding: sidesOf(style, "padding"), border: sidesOf(style, "border") }
+}
+
+/**
+ * The Inspect tool: a clear sheet over the state that takes the pointer, so
+ * the state itself is only looked at. Hovering shows an element's margin
+ * (orange), padding (green) and content (blue); a click selects it, and
+ * hovering another then measures the space between the two.
+ */
+function Inspector({
+  root,
+  board,
+  scale,
+  hovered,
+  selected,
+  hover,
+  select,
+}: {
+  root: HTMLElement | null
+  board: HTMLElement | null
+  scale: number
+  hovered?: Element
+  selected?: Element
+  hover: (element?: Element) => void
+  select: (element?: Element) => void
+}) {
+  const sheet = useRef<HTMLDivElement>(null)
+  const under = (x: number, y: number): Element | undefined => {
+    if (!root) return undefined
+    const page = root.ownerDocument
+    const frame = page === document ? null : page.defaultView?.frameElement
+    let found: Element | null = null
+    if (frame) {
+      const outer = frame.getBoundingClientRect()
+      found = page.elementFromPoint((x - outer.x) / scale, (y - outer.y) / scale)
+    } else if (sheet.current) {
+      sheet.current.style.pointerEvents = "none"
+      found = document.elementFromPoint(x, y)
+      sheet.current.style.pointerEvents = ""
+      if (found && !root.contains(found)) found = null
+    }
+    return found ?? undefined
+  }
+  const counter = { transform: `scale(${1 / scale})` }
+  const live = (element?: Element) => (element && element.isConnected && root && board ? element : undefined)
+  const shownHover = live(hovered)
+  const shownSelected = live(selected)
+  const boxOf = (element: Element) => onBoard(element.getBoundingClientRect(), root!, board!, scale)
+  const anatomy = (element: Element) => {
+    const { margin, padding, border, owner, tag } = describe(element)
+    const box = boxOf(element)
+    const clamp = (sides: Sides): Sides => ({ top: Math.max(0, sides.top), right: Math.max(0, sides.right), bottom: Math.max(0, sides.bottom), left: Math.max(0, sides.left) })
+    const marginBox = grow(box, clamp(margin))
+    const paddingBox = grow(box, negate(border))
+    const contentBox = grow(paddingBox, negate(padding))
+    const band = (rect: Rect, sides: Sides, className: string) => (
+      <div
+        className={className}
+        style={{
+          transform: `translate(${rect.x}px, ${rect.y}px)`,
+          width: rect.width,
+          height: rect.height,
+          borderWidth: `${sides.top}px ${sides.right}px ${sides.bottom}px ${sides.left}px`,
+        }}
+      />
+    )
+    return { box, owner, tag, marginBox, margin: clamp(margin), padding, paddingBox, contentBox, band }
+  }
+  const hoverParts = shownHover && shownHover !== shownSelected ? anatomy(shownHover) : undefined
+  const selectedParts = shownSelected ? anatomy(shownSelected) : undefined
+  const measured = selectedParts && hoverParts ? gaps(selectedParts.box, hoverParts.box) : []
+  const card = selectedParts ?? hoverParts
+  const cardOf = card && (shownSelected ?? shownHover) ? describe((shownSelected ?? shownHover)!) : undefined
+  return (
+    <>
+      <div
+        ref={sheet}
+        className="lb-inspect-sheet"
+        tabIndex={-1}
+        onPointerDown={() => sheet.current?.focus({ preventScroll: true })}
+        onPointerMove={(event) => {
+          const element = under(event.clientX, event.clientY)
+          if (element !== hovered) hover(element)
+        }}
+        onPointerLeave={() => hover(undefined)}
+        onClick={(event) => select(under(event.clientX, event.clientY))}
+      />
+      {hoverParts ? (
+        <>
+          {hoverParts.band(hoverParts.marginBox, hoverParts.margin, "lb-inspect-margin")}
+          {hoverParts.band(hoverParts.paddingBox, hoverParts.padding, "lb-inspect-padding")}
+          <div className="lb-inspect-content" style={{ transform: `translate(${hoverParts.contentBox.x}px, ${hoverParts.contentBox.y}px)`, width: hoverParts.contentBox.width, height: hoverParts.contentBox.height }} />
+          <div className="lb-inspect-box" style={{ transform: `translate(${hoverParts.box.x}px, ${hoverParts.box.y}px)`, width: hoverParts.box.width, height: hoverParts.box.height }}>
+            <span style={{ ...counter, transformOrigin: "0 100%" }}>
+              {hoverParts.owner ? <b>{hoverParts.owner.name}</b> : null} {hoverParts.tag} {px(hoverParts.box.width)}×{px(hoverParts.box.height)}
+            </span>
+          </div>
+        </>
+      ) : null}
+      {selectedParts ? (
+        <div className="lb-inspect-box lb-inspect-selected" style={{ transform: `translate(${selectedParts.box.x}px, ${selectedParts.box.y}px)`, width: selectedParts.box.width, height: selectedParts.box.height }}>
+          <span style={{ ...counter, transformOrigin: "0 100%" }}>
+            {selectedParts.owner ? <b>{selectedParts.owner.name}</b> : null} {selectedParts.tag} {px(selectedParts.box.width)}×{px(selectedParts.box.height)}
+          </span>
+        </div>
+      ) : null}
+      {measured.map((gap, index) => (
+        <div
+          key={index}
+          className="lb-inspect-gap"
+          data-axis={gap.y1 === gap.y2 ? "x" : "y"}
+          style={{
+            transform: `translate(${Math.min(gap.x1, gap.x2)}px, ${Math.min(gap.y1, gap.y2)}px)`,
+            width: gap.y1 === gap.y2 ? gap.length : 0,
+            height: gap.x1 === gap.x2 ? gap.length : 0,
+          }}
+        >
+          <span style={counter}>{px(gap.length)}</span>
+        </div>
+      ))}
+      {card && cardOf && board?.closest(".lb-stage-wrap") ? createPortal(
+        <div className="lb-inspect-card">
+          <div className="lb-inspect-card-title">
+            {cardOf.owner ? <b>{cardOf.owner.name}</b> : null}
+            <span>{cardOf.tag}</span>
+          </div>
+          {cardOf.owner ? <div className="lb-muted">{cardOf.owner.file.replace(/^\//, "")}</div> : null}
+          <dl>
+            <dt>Size</dt>
+            <dd>
+              {px(card.box.width)} × {px(card.box.height)}
+            </dd>
+            <dt>
+              <i className="lb-swatch" data-kind="margin" />
+              Margin
+            </dt>
+            <dd>{sidesText(cardOf.margin)}</dd>
+            <dt>
+              <i className="lb-swatch" data-kind="padding" />
+              Padding
+            </dt>
+            <dd>{sidesText(cardOf.padding)}</dd>
+            {cardOf.style.display.includes("flex") || cardOf.style.display.includes("grid") ? (
+              <>
+                <dt>Gap</dt>
+                <dd>{cardOf.style.gap === "normal" ? "0" : cardOf.style.gap}</dd>
+              </>
+            ) : null}
+            <dt>Font</dt>
+            <dd>
+              {cardOf.style.fontSize} / {cardOf.style.fontWeight}
+            </dd>
+          </dl>
+          <p className="lb-muted lb-inspect-hint">{shownSelected ? "Hover another to measure. ↑ ↓ parent or child, Esc clears." : "Click to select it."}</p>
+        </div>,
+        board.closest(".lb-stage-wrap")!,
+      ) : null}
     </>
   )
 }

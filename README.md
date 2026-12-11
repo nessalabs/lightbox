@@ -24,6 +24,12 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   `[`) hides and shows the sidebar; the bottom panel folds to its tabs (the
   chevron at its right end, ⌘J or `]`) and resizes from its top edge; `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
+- **Inspect** (`I`, or the arrow button in the live bar). Hover anything in
+  a state to see its margin (orange), padding (green), content box (blue),
+  size and the component that drew it; click to select it, then hover
+  another to measure the space between them. `↑` and `↓` move the selection
+  to the parent or first child, `Esc` clears it. While inspecting, the state
+  only shows: clicks go to the tool, not the app.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file. Hover one to outline everywhere it is drawn;
   click it to keep the outline. By default the list shows only the ones on

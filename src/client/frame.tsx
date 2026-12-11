@@ -55,6 +55,7 @@ type Fiber = {
   child: Fiber | null
   sibling: Fiber | null
   stateNode?: unknown
+  return?: Fiber | null
 }
 
 export interface UsedComponent {
@@ -104,6 +105,16 @@ export function pageComponents(page: Document, ignore: Setup["ignoreComponents"]
     if (root) return walkComponents(root.child, ignore, view.__lightboxOwn)
   }
   return []
+}
+
+/** The app's own component that drew an element: the nearest one above it in its React tree, named by its own window's registry. */
+export function ownerOf(element: Element): UsedComponent | undefined {
+  const registry = (element.ownerDocument.defaultView as (Window & { __lightboxOwn?: Map<unknown, [string, string]> }) | null)?.__lightboxOwn
+  for (let at = fiberOf(element) ?? null; at; at = at.return ?? null) {
+    const own = ownOf(at.elementType, registry) ?? ownOf(at.type, registry)
+    if (own) return { name: own[0], file: own[1] }
+  }
+  return undefined
 }
 
 /** Where a state's tree starts and whose registry names its components: the page's own root for a whole page, the canvas otherwise. */

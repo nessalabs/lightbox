@@ -1752,3 +1752,168 @@ html.lb-sheet-mode #lightbox-root {
 :root[data-lightbox-dragging] iframe {
   pointer-events: none !important;
 }
+
+/* Inspect: a clear sheet over the state, and the box model of what is under the pointer. */
+.lb-inspect-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  cursor: crosshair;
+}
+
+.lb-inspect-margin,
+.lb-inspect-padding,
+.lb-inspect-content,
+.lb-inspect-box,
+.lb-inspect-gap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 21;
+  box-sizing: border-box;
+}
+
+.lb-inspect-margin {
+  border-style: solid;
+  border-color: rgba(246, 166, 35, 0.35);
+}
+
+.lb-inspect-padding {
+  border-style: solid;
+  border-color: rgba(52, 199, 120, 0.35);
+}
+
+.lb-inspect-content {
+  background: rgba(64, 140, 255, 0.22);
+}
+
+.lb-inspect-box {
+  outline: 1px solid #408cff;
+}
+
+.lb-inspect-selected {
+  outline: 2px solid #ff3b6b;
+  z-index: 22;
+}
+
+.lb-inspect-box span {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #408cff;
+  color: #fff;
+  font: 500 11px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.lb-inspect-selected span {
+  background: #ff3b6b;
+}
+
+.lb-inspect-gap {
+  z-index: 23;
+}
+
+.lb-inspect-gap[data-axis="x"] {
+  border-top: 1px solid #ff3b6b;
+}
+
+.lb-inspect-gap[data-axis="y"] {
+  border-left: 1px solid #ff3b6b;
+}
+
+.lb-inspect-gap span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #ff3b6b;
+  color: #fff;
+  font: 600 11px/1.6 Inter, ui-sans-serif, system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.lb-inspect-card {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 30;
+  pointer-events: none;
+  min-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--lb-line);
+  border-radius: 8px;
+  background: var(--lb-panel);
+  color: var(--lb-ink);
+  box-shadow: var(--lb-shadow);
+  font: 12px/1.45 Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.lb-inspect-card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.lb-inspect-card-title span {
+  color: var(--lb-muted);
+  font: 11px var(--lb-mono);
+}
+
+.lb-inspect-card .lb-muted {
+  font: 10px/1.4 var(--lb-mono);
+}
+
+.lb-inspect-card dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+}
+
+.lb-inspect-card dt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--lb-muted);
+}
+
+.lb-inspect-card dd {
+  margin: 0;
+  font: 11px/1.6 var(--lb-mono);
+  text-align: right;
+}
+
+.lb-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.lb-swatch[data-kind="margin"] {
+  background: rgba(246, 166, 35, 0.8);
+}
+
+.lb-swatch[data-kind="padding"] {
+  background: rgba(52, 199, 120, 0.8);
+}
+
+.lb-app .lb-inspect-toggle[aria-pressed="true"] {
+  background: var(--lb-accent-soft);
+  color: var(--lb-accent);
+}
+
+.lb-inspect-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+}
+
+.lb-inspect-sheet:focus {
+  outline: none;
+}
