@@ -1109,10 +1109,24 @@ html.lb-sheet-mode #lightbox-root {
   align-items: center;
 }
 
+.lb-components-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.lb-component-name {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .lb-filter {
   width: 260px;
   height: 26px;
-  margin-bottom: 8px;
   padding: 0 8px;
   border: 1px solid var(--lb-line);
   border-radius: 6px;

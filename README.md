@@ -26,7 +26,9 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   theme, and the panels and zoom are kept between visits.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file. Hover one to outline everywhere it is drawn;
-  click it to keep the outline.
+  click it to keep the outline. By default the list shows only the ones on
+  screen, each with how many times it is drawn; All shows every one in the
+  tree.
 - **Layers.** What a state is built from, bottom to top, with an exploded view
   (hover one to outline it on the canvas), and what is wrong with it: a cover that lets what it hides show through, a
   panel that spills past the edge, two surfaces tied on z-index. Each flow step

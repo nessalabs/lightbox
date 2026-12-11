@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { Frame, componentBoxes, type Settled, type UsedComponent } from "./frame"
@@ -91,6 +91,7 @@ export function Live({
   const [peeked, setPeeked] = useState<UsedComponent>()
   const same = (a?: UsedComponent, b?: UsedComponent) => !!a && !!b && a.name === b.name && a.file === b.file
   const marked = peeked ?? picked
+  const [onScreenOnly, setOnScreenOnly] = useState(true)
   useEffect(() => {
     setPicked(undefined)
     setPeeked(undefined)
@@ -179,6 +180,13 @@ export function Live({
   const path = feature.feature.title.split("/")
   const change = layers && before ? layerChange(before.layers, layers.layers) : undefined
   const file = feature.file.replace(/^\//, "")
+  // How many times each component is drawn on screen, read once per drawing.
+  const drawnCounts = useMemo(() => {
+    const at = root.current
+    if (!result || !at) return undefined
+    return new Map(result.components.map((used) => [used.name + used.file, componentBoxes(at, used).length]))
+  }, [result])
+  const countOf = (used: UsedComponent) => drawnCounts?.get(used.name + used.file)
   return (
     <div className="lb-live">
       <div className="lb-live-bar">
@@ -422,15 +430,30 @@ export function Live({
                   <p className="lb-muted lb-panel-empty">None of the app's own components.</p>
                 ) : (
                   <>
-                  <input
-                    className="lb-filter"
-                    value={filter}
-                    placeholder={`Filter ${result.components.length} components`}
-                    aria-label="Filter components"
-                    onChange={(event) => setFilter(event.target.value)}
-                  />
+                  <div className="lb-components-bar">
+                    <input
+                      className="lb-filter"
+                      value={filter}
+                      placeholder={`Filter ${result.components.length} components`}
+                      aria-label="Filter components"
+                      onChange={(event) => setFilter(event.target.value)}
+                    />
+                    {drawnCounts ? (
+                      <div className="lb-pills" role="radiogroup" aria-label="Which components">
+                        <button type="button" role="radio" className="lb-pill" aria-checked={onScreenOnly} aria-pressed={onScreenOnly} title="Only components that draw something visible" onClick={() => setOnScreenOnly(true)}>
+                          On screen {[...drawnCounts.values()].filter((count) => count > 0).length}
+                        </button>
+                        <button type="button" role="radio" className="lb-pill" aria-checked={!onScreenOnly} aria-pressed={!onScreenOnly} title="Every component in the tree, drawn or not" onClick={() => setOnScreenOnly(false)}>
+                          All {result.components.length}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                   <ul className="lb-components">
-                    {result.components.filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase())).map((used) => (
+                    {result.components
+                      .filter((used) => !onScreenOnly || !drawnCounts || (countOf(used) ?? 0) > 0)
+                      .filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase()))
+                      .map((used) => (
                       <li key={used.name + used.file}>
                         <button
                           type="button"
@@ -441,7 +464,10 @@ export function Live({
                           onPointerLeave={() => setPeeked(undefined)}
                           onClick={() => setPicked(same(picked, used) ? undefined : used)}
                         >
-                          <code>{used.name}</code>
+                          <span className="lb-component-name">
+                            <code>{used.name}</code>
+                            {countOf(used) ? <span className="lb-count">×{countOf(used)}</span> : countOf(used) === 0 ? <span className="lb-count">not drawn</span> : null}
+                          </span>
                           <span className="lb-muted">{used.file.replace(/^\//, "")}</span>
                         </button>
                       </li>
