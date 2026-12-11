@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Inventory } from "../index"
 import { coverage, type Entry, type Loaded } from "./model"
 import type { Shown } from "./route"
+import { Menu, MenuItem, MenuLabel } from "./menu"
 import type { Workspace, WorkspaceEvent } from "./workspace"
 
 export function PanelIcon({ side }: { side: "left" | "bottom" }) {
@@ -92,25 +93,18 @@ export function TopBar({
       </label>
       <div className="lb-top-end">
         {view === "feature" || view === "tag" ? (
-          <div className="lb-chips" role="group" aria-label="Widths">
-            <span>Widths</span>
-            <div className="lb-pills">
-              {allWidths.map((width) => (
-                <button key={width} type="button" aria-pressed={on.has(width)} className="lb-pill" onClick={() => toggle(width)}>
-                  {width}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="lb-pill lb-pill-alone"
-              aria-pressed={shown.layers}
-              title="Read each frame's layers as it draws: what sits over what, and what shows through"
-              onClick={() => go({ layers: !shown.layers })}
-            >
-              Layers
-            </button>
-          </div>
+          <Menu label={shown.widths ? `${shown.widths.length} of ${allWidths.length} widths` : "All widths"} title="Which widths the gallery draws, and whether it reads layers">
+            <MenuLabel>Widths</MenuLabel>
+            {allWidths.map((width) => (
+              <MenuItem key={width} checked={on.has(width)} onPick={() => toggle(width)}>
+                {width} px
+              </MenuItem>
+            ))}
+            <hr />
+            <MenuItem checked={shown.layers} onPick={() => go({ layers: !shown.layers })}>
+              Read layers
+            </MenuItem>
+          </Menu>
         ) : null}
         {themes.length > 1 ? (
           <div className="lb-segmented" role="radiogroup" aria-label="Theme">

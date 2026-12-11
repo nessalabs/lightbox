@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { Frame, type Settled } from "./frame"
+import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
 import type { Shown } from "./route"
@@ -179,13 +180,14 @@ export function Live({
               </button>
             ))}
           </div>
-          <div className="lb-pills" role="group" aria-label="Animation speed" title="Animation speed: slow the state's motion down to watch it">
+          <Menu label={speed === 1 ? "Speed" : `${speed}×`} title="Slow the state's motion down to watch it">
+            <MenuLabel>Animation speed</MenuLabel>
             {speeds.map((each) => (
-              <button key={each} type="button" className="lb-pill" aria-pressed={each === speed} onClick={() => setSpeed(each)}>
-                {each === 1 ? "1×" : `${each}×`}
-              </button>
+              <MenuItem key={each} kind="radio" checked={each === speed} onPick={() => setSpeed(each)}>
+                {each === 1 ? "Normal" : `${each}×`}
+              </MenuItem>
             ))}
-          </div>
+          </Menu>
           <button
             type="button"
             className="lb-replay"

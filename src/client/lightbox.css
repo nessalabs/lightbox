@@ -17,6 +17,7 @@ html.lb-sheet-mode #lightbox-root {
   --lb-line-strong: #d4d4d8;
   --lb-field: #f4f4f5;
   --lb-hover: #f4f4f5;
+  --lb-on: #ffffff;
   --lb-table: #f1f1f3;
   --lb-dots: rgba(24, 24, 27, 0.09);
   --lb-accent: #2563eb;
@@ -44,6 +45,7 @@ html.lb-sheet-mode #lightbox-root {
   --lb-line-strong: #3d3d43;
   --lb-field: #2a2a2f;
   --lb-hover: #2c2c31;
+  --lb-on: #3b3b42;
   --lb-table: #141416;
   --lb-dots: rgba(255, 255, 255, 0.07);
   --lb-accent: #5b8cff;
@@ -214,7 +216,7 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-pill[aria-pressed="true"] {
-  background: var(--lb-panel);
+  background: var(--lb-on);
   color: var(--lb-ink);
   box-shadow: 0 0 0 1px var(--lb-line), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
@@ -280,7 +282,7 @@ html.lb-sheet-mode #lightbox-root {
 }
 
 .lb-segmented button[aria-checked="true"] {
-  background: var(--lb-panel);
+  background: var(--lb-on);
   color: var(--lb-ink);
   box-shadow: 0 0 0 1px var(--lb-line), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
@@ -1568,4 +1570,88 @@ html.lb-sheet-mode #lightbox-root {
   .lb-app button:not(.lb-canvas *) {
     transition: none;
   }
+}
+
+.lb-menu {
+  position: relative;
+}
+
+.lb-app .lb-menu-button {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--lb-field);
+  color: var(--lb-ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lb-app .lb-menu-button:hover,
+.lb-app .lb-menu-button[aria-expanded="true"] {
+  color: var(--lb-ink);
+  background: var(--lb-hover);
+}
+
+.lb-menu-button svg {
+  color: var(--lb-muted);
+}
+
+.lb-menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--lb-line);
+  border-radius: 10px;
+  background: var(--lb-panel);
+  box-shadow: var(--lb-shadow);
+}
+
+.lb-menu-pop hr {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--lb-line);
+}
+
+.lb-menu-label {
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  color: var(--lb-muted);
+}
+
+.lb-app .lb-menu-item {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lb-ink-soft);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lb-app .lb-menu-item:hover {
+  background: var(--lb-hover);
+  color: var(--lb-ink);
+}
+
+.lb-menu-item svg {
+  flex: none;
+  color: var(--lb-accent);
 }

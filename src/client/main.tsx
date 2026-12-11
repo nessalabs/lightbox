@@ -105,13 +105,14 @@ class RootBoundary extends Component<{ errors: string[]; children: ReactNode }, 
 function App({ features, setup, errors, loadMs }: { features: readonly Loaded[]; setup: Setup; errors: readonly string[]; loadMs: number }) {
   const [shown, setShown] = useState(readLocation)
   const [workspace, setWorkspace] = useState(() => restore(readStored()))
-  const [dark, setDark] = useState(false)
+  const [schemeDark, setSchemeDark] = useState(false)
   const themes = setup.themes ?? []
   const theme = shown.theme ?? themes[0]?.name ?? "default"
   useEffect(() => {
     themes.find((each) => each.name === theme)?.apply(document)
-    setDark(adoptAppStyle() || /dark/i.test(theme))
+    setSchemeDark(adoptAppStyle())
   }, [theme, themes])
+  const dark = schemeDark || /dark/i.test(theme)
   const act = (event: WorkspaceEvent) => setWorkspace((was) => step(was, event))
   useEffect(() => {
     try {

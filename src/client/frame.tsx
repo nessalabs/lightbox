@@ -243,7 +243,7 @@ export function Frame(props: FrameProps) {
         <>
           {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
           <div className="lb-canvas lb-canvas-waiting" style={{ width: props.width * (scale ?? 1), height: (height ?? 120) * (scale ?? 1) }}>
-            {near && isPage ? <span className="lb-waiting">Waiting for a page slot. Open it live to see it now.</span> : null}
+            {near && isPage ? <span className="lb-waiting">Loads when a page slot frees up</span> : null}
           </div>
         </>
       )}

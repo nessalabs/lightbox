@@ -45,16 +45,12 @@ function Head({
   about,
   file,
   tally,
-  last,
-  extra,
 }: {
   path?: string
   title: string
   about?: string
   file?: string
   tally: { drawn: number; failed: number }
-  last?: number
-  extra?: ReactNode
 }) {
   return (
     <div className="lb-head">
@@ -64,20 +60,14 @@ function Head({
         {about ? <p className="lb-about">{about}</p> : null}
         {file ? <code className="lb-file">{file.replace(/^\//, "")}</code> : null}
       </div>
-      <div className="lb-head-status">
-        {extra}
-        <span>
-          <i className="lb-dot" data-tone="good" />
-          {tally.drawn} drawn
-        </span>
-        {tally.failed > 0 ? (
+      {tally.failed > 0 ? (
+        <div className="lb-head-status">
           <span>
             <i className="lb-dot" data-tone="bad" />
             {tally.failed} failed
           </span>
-        ) : null}
-        {last !== undefined ? <span className="lb-muted">last in {last} ms</span> : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -100,17 +90,8 @@ export function Entries({
   loadMs: number
   go: Go
 }) {
-  const { tally, last, note } = useTally()
+  const { tally, note } = useTally()
   const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note }
-  const counts = feature.entries.reduce<Record<string, number>>((sum, entry) => ({ ...sum, [entry.kind]: (sum[entry.kind] ?? 0) + 1 }), {})
-  const summary = [
-    counts.state ? `${counts.state} states` : "",
-    counts.flow ? `${counts.flow} flows` : "",
-    counts.matrix ? `${counts.matrix} matrices` : "",
-    counts.todo ? `${counts.todo} to draw` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ")
   return (
     <>
       <Head
@@ -119,8 +100,6 @@ export function Entries({
         about={feature.feature.about}
         file={feature.file}
         tally={tally}
-        last={last}
-        extra={<span className="lb-muted">{summary}, loaded in {loadMs} ms</span>}
       />
       <div className="lb-rows">
         {feature.entries.map((entry) => (
@@ -148,7 +127,7 @@ export function TagRows({
   layers: boolean
   go: Go
 }) {
-  const { tally, last, note } = useTally()
+  const { tally, note } = useTally()
   const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note }
   const rows = features.flatMap((feature) =>
     feature.entries
@@ -157,7 +136,7 @@ export function TagRows({
   )
   return (
     <>
-      <Head path="Tag" title={`#${tag}`} tally={tally} last={last} />
+      <Head path="Tag" title={`#${tag}`} tally={tally} />
       <div className="lb-rows">
         {rows.map(({ feature, entry }) => (
           <EntryRow key={entry.id} entry={entry} feature={feature} shared={shared} from={feature.feature.title} />
@@ -343,7 +322,7 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
   const down = entry.axes.slice(0, -1)
   return (
     <section className="lb-row lb-row-matrix">
-      <RowHead entry={entry} shared={shared} from={from} first={entry.cells[0]} extra={<span className="lb-muted">{entry.axes.map((axis) => axis.name).join(" × ")}</span>} />
+      <RowHead entry={entry} shared={shared} from={from} first={entry.cells[0]} extra={entry.axes.length > 1 ? <span className="lb-muted">{entry.axes.map((axis) => axis.name).join(" × ")}</span> : undefined} />
       {down.length === 0 ? (
         <div className="lb-frames">
           {entry.cells.map((cell) => {
