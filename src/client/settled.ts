@@ -37,6 +37,11 @@ function wake() {
   })
 }
 
+/** A frame still drawing says it moved on (a step began), so the stall deadline does not cut it. */
+export function touch() {
+  moved = performance.now()
+}
+
 export function open(handle: Handle) {
   moved = performance.now()
   closed.delete(handle)

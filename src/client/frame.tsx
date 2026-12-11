@@ -2,10 +2,10 @@ import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, t
 import type { Feature, Setup } from "../index"
 import { interactions } from "./interact"
 import { readLayers, type Layers } from "./layers"
-import type { LoadedState } from "./model"
+import { timeoutOf, type LoadedState } from "./model"
 import { isFinal, next, restart, settledBy, started, type Phase, type Run, type RunEvent } from "./run"
 import { drawSlot, pageSlot, useNear } from "./schedule"
-import { close, open, settle, type Handle } from "./settled"
+import { close, open, settle, touch, type Handle } from "./settled"
 
 export interface Check {
   readonly said: string
@@ -316,9 +316,10 @@ function Drawn(props: FrameProps) {
     const mine = () => run.current.version === version && !run.current.gone
     begun.current = performance.now()
     checks.current = []
-    const timeout = state.state.timeout ?? feature.timeout ?? (state.page ? 30_000 : 10_000)
+    const timeout = timeoutOf(state, feature)
     let timer: ReturnType<typeof setTimeout> | undefined
     const arm = (what: string) => {
+      touch()
       clearTimeout(timer)
       timer = setTimeout(() => hear({ kind: "error", ms: elapsed(), message: `Timed out: ${what} took over ${timeout / 1000} s` }, version), timeout)
     }

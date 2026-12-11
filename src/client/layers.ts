@@ -77,8 +77,14 @@ function meet(a: Box, b: Box): Box {
   return { x, y, width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x), height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y) }
 }
 
+/** Whether `inner` lies inside `outer`, give or take the pixel each loses to rounding. */
 function within(inner: Box, outer: Box): boolean {
-  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+  return (
+    inner.x >= outer.x - 1 &&
+    inner.y >= outer.y - 1 &&
+    inner.x + inner.width <= outer.x + outer.width + 1 &&
+    inner.y + inner.height <= outer.y + outer.height + 1
+  )
 }
 
 function overlap(a: Box, b: Box): number {
@@ -172,7 +178,17 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     return false
   }
   const holdsFixed = (style: CSSStyleDeclaration) =>
-    style.transform !== "none" || style.filter !== "none" || /paint|layout|strict|content/.test(style.contain)
+    style.transform !== "none" ||
+    (style.translate || "none") !== "none" ||
+    (style.rotate || "none") !== "none" ||
+    (style.scale || "none") !== "none" ||
+    style.perspective !== "none" ||
+    style.filter !== "none" ||
+    (style.backdropFilter || "none") !== "none" ||
+    /transform|translate|rotate|scale|perspective|filter/.test(style.willChange) ||
+    /paint|layout|strict|content/.test(style.contain) ||
+    /size/.test(style.containerType || "") ||
+    style.contentVisibility === "auto"
   /**
    * Where an element shows: its box cut by the ancestors that clip it, up to
    * the root and not the root itself. Only ancestors on its containing-block

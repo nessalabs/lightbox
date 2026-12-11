@@ -113,6 +113,11 @@ export function label(value: unknown): string {
   return JSON.stringify(value) ?? String(value)
 }
 
+/** How long a frame of this state may take to draw, and each of its flow steps. */
+export function timeoutOf(state: LoadedState, feature: Feature): number {
+  return state.state.timeout ?? feature.timeout ?? (state.page ? 30_000 : 10_000)
+}
+
 /** A render made by `page()`: drawn as a frame of its own document. */
 export function pageOf(render: unknown): PageMark | undefined {
   const mark = (render as { lightboxPage?: PageMark }).lightboxPage
@@ -228,7 +233,7 @@ export function listed(features: readonly Loaded[]): Listed[] {
       entry: entryOf(state),
       ...(state.part?.kind === "step" ? { step: state.part.index } : {}),
       page: state.page !== undefined,
-      timeout: state.state.timeout ?? feature.feature.timeout ?? (state.page ? 30_000 : 10_000),
+      timeout: timeoutOf(state, feature.feature),
     })),
   )
 }
