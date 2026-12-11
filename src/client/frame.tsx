@@ -1,10 +1,10 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Feature, Setup } from "../index"
 import { interactions } from "./interact"
 import { readLayers, type Layers } from "./layers"
 import type { LoadedState } from "./model"
 import { isFinal, next, restart, settledBy, started, type Phase, type Run, type RunEvent } from "./run"
-import { pageSlot, useNear } from "./schedule"
+import { drawSlot, pageSlot, useNear } from "./schedule"
 import { close, open, settle, type Handle } from "./settled"
 
 export interface Check {
@@ -167,13 +167,17 @@ export interface FrameProps {
 export function Frame(props: FrameProps) {
   const holder = useRef<HTMLDivElement>(null)
   const near = useNear(holder, props.lazy === true, props.state.page !== undefined)
+  const isPage = props.state.page !== undefined
+  const key = `${props.width}@${props.theme}`
+  const [finished, setFinished] = useState<string | null>(null)
+  const done = finished === key
   const [slot, setSlot] = useState<(() => void) | null>(null)
-  const wantsSlot = props.state.page !== undefined && near
+  const wantsSlot = near && (isPage || !done)
   useEffect(() => {
     if (!wantsSlot) return
     let release: (() => void) | null = null
     let gone = false
-    void pageSlot().then((free) => {
+    void (isPage ? pageSlot() : drawSlot()).then((free) => {
       if (gone) free()
       else {
         release = free
@@ -185,8 +189,16 @@ export function Frame(props: FrameProps) {
       release?.()
       setSlot(null)
     }
-  }, [wantsSlot])
-  const drawing = near && (props.state.page === undefined || slot !== null)
+  }, [wantsSlot, isPage])
+  const drawing = near && (slot !== null || (!isPage && done))
+  const onSettled = props.onSettled
+  const settledHere = useCallback(
+    (settled: Settled) => {
+      setFinished(key)
+      onSettled?.(settled)
+    },
+    [key, onSettled],
+  )
   // While it waits for the viewport or a page slot a frame still owes a
   // result, under a handle of its own; once drawing, the run owns its handle.
   useLayoutEffect(() => {
@@ -196,7 +208,7 @@ export function Frame(props: FrameProps) {
     return () => close(waiting)
   }, [drawing, props.state.id, props.width, props.theme])
   const height = props.state.page?.height
-  const scale = props.state.page && props.scale && props.scale < 1 ? props.scale : undefined
+  const scale = isPage && props.scale && props.scale < 1 ? props.scale : undefined
   return (
     <figure
       ref={holder}
@@ -206,17 +218,42 @@ export function Frame(props: FrameProps) {
       data-lightbox-status={drawing ? undefined : "waiting"}
     >
       {drawing ? (
-        <Drawn key={`${props.width}@${props.theme}`} {...props} scale={scale} />
+        <Drawn key={key} {...props} onSettled={settledHere} scale={scale} />
       ) : (
         <>
           {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
           <div className="lb-canvas lb-canvas-waiting" style={{ width: props.width * (scale ?? 1), height: (height ?? 120) * (scale ?? 1) }}>
-            {near && props.state.page ? <span className="lb-waiting">Waiting for a page slot. Open it live to see it now.</span> : null}
+            {near && isPage ? <span className="lb-waiting">Waiting for a page slot. Open it live to see it now.</span> : null}
           </div>
         </>
       )}
     </figure>
   )
+}
+
+/**
+ * Waits for the transitions and animations under `root` that end to end, at
+ * most two seconds, so a frame is shown and read where its motion lands, not
+ * halfway there. Ones that never end, such as a spinner, are not waited for.
+ */
+async function motionDone(root: HTMLElement): Promise<void> {
+  const running = root.ownerDocument
+    .getAnimations()
+    .filter((animation) => {
+      const target = (animation.effect as KeyframeEffect | null)?.target
+      return (
+        animation.playState === "running" &&
+        target instanceof Node &&
+        root.contains(target) &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)
+      )
+    })
+  if (running.length === 0) return
+  await Promise.race([
+    Promise.all(running.map((animation) => animation.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ])
+  await frames(1)
 }
 
 function Drawn(props: FrameProps) {
@@ -310,11 +347,14 @@ function Drawn(props: FrameProps) {
           () => rootRef.current ?? element,
         )
         await state.state.play?.(context)
+        await frames(2)
+        await motionDone(rootRef.current ?? element)
         for (const [index, [name, step]] of (state.steps ?? []).entries()) {
           if (!mine() || isFinal(run.current.phase)) return
           arm(`step ${index + 1} (${name})`)
           await step(context)
           await frames(2)
+          await motionDone(rootRef.current ?? element)
           if (!mine() || isFinal(run.current.phase)) return
           if (index + 1 < (state.steps ?? []).length) hear({ kind: "stepped", step: index + 1 }, version)
           const stepped = window.__lightboxStepped

@@ -1,42 +1,63 @@
 import { useEffect, useState, type RefObject } from "react"
 
-/**
- * How many whole pages may be alive at once. A page frame boots the app's
- * whole window in its own document, tens of megabytes each, so the gallery
- * holds a few and the rest wait their turn. The CLI's sheets set it with
- * `?pages=N`.
- */
-let capacity = Math.max(1, Number(new URLSearchParams(location.search).get("pages")) || 3)
-let alive = 0
-const queue: (() => void)[] = []
-
-export function setPageCapacity(next: number) {
-  capacity = Math.max(1, next)
-  drain()
+interface Pool {
+  take(): Promise<() => void>
+  setCapacity(next: number): void
 }
 
-function drain() {
-  while (alive < capacity && queue.length > 0) {
-    alive++
-    queue.shift()!()
+/** Hands out at most `capacity` slots; the rest wait, first come first served. */
+function pool(initial: number): Pool {
+  let capacity = Math.max(1, initial)
+  let alive = 0
+  const queue: (() => void)[] = []
+  const drain = () => {
+    while (alive < capacity && queue.length > 0) {
+      alive++
+      queue.shift()!()
+    }
+  }
+  return {
+    take: () =>
+      new Promise((resolve) => {
+        queue.push(() => {
+          let freed = false
+          resolve(() => {
+            if (freed) return
+            freed = true
+            alive--
+            drain()
+          })
+        })
+        drain()
+      }),
+    setCapacity(next) {
+      capacity = Math.max(1, next)
+      drain()
+    },
   }
 }
 
+const query = new URLSearchParams(location.search)
+
+/**
+ * Whole pages alive at once. A page frame boots the app's whole window in its
+ * own document, tens of megabytes each, so the gallery holds a few and the
+ * rest wait their turn. The CLI's sheets set it with `?pages=N`.
+ */
+const pages = pool(Number(query.get("pages")) || 3)
+
+/**
+ * Frames being drawn at once, pages aside. A frame holds a slot from its
+ * first render until it settles, so a sheet of heavy states (a whole window
+ * each) draws a few at a time, and each one's deadline starts when it does.
+ */
+const drawing = pool(Number(query.get("drawing")) || 6)
+
 /** Resolves with a release once a page slot is free. Release exactly once. */
-export function pageSlot(): Promise<() => void> {
-  return new Promise((resolve) => {
-    queue.push(() => {
-      let freed = false
-      resolve(() => {
-        if (freed) return
-        freed = true
-        alive--
-        drain()
-      })
-    })
-    drain()
-  })
-}
+export const pageSlot = () => pages.take()
+/** Resolves with a release once a drawing slot is free. Release exactly once. */
+export const drawSlot = () => drawing.take()
+export const setPageCapacity = (next: number) => pages.setCapacity(next)
 
 const near = "600px 0px"
 const far = "2400px 0px"

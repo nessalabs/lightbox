@@ -157,10 +157,35 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     const style = styleOf(element)
     return style.position !== "static" && style.zIndex !== "auto" ? Number(style.zIndex) : undefined
   }
+  const setAside = (element: Element) => {
+    for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
+      if (styleOf(at).opacity === "0") return true
+      if (at.hasAttribute("inert") && at.closest('[aria-hidden="true"]')) return true
+    }
+    return false
+  }
+  const clipped = (element: Element): DOMRect => {
+    let { left, top, right, bottom } = element.getBoundingClientRect()
+    for (let at = element.parentElement; at && at !== root.parentElement; at = at.parentElement) {
+      const style = styleOf(at)
+      if (style.position === "fixed") break
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue
+      const outer = at.getBoundingClientRect()
+      if (style.overflowX !== "visible") {
+        left = Math.max(left, outer.left)
+        right = Math.min(right, outer.right)
+      }
+      if (style.overflowY !== "visible") {
+        top = Math.max(top, outer.top)
+        bottom = Math.min(bottom, outer.bottom)
+      }
+    }
+    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+  }
   const found: Found[] = []
   for (const [element, kind] of kinds) {
-    const box = element.getBoundingClientRect()
-    if (box.width < 1 || box.height < 1 || styleOf(element).visibility === "hidden" || styleOf(element).display === "none") continue
+    const box = clipped(element)
+    if (box.width < 1 || box.height < 1 || styleOf(element).visibility === "hidden" || styleOf(element).display === "none" || setAside(element)) continue
     const order: number[] = []
     for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
       const z = zOf(at)
@@ -191,7 +216,7 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
   const layers: Layer[] = [pageLayer]
   const elements: Element[] = [root]
   for (const each of found) {
-    const box = each.element.getBoundingClientRect()
+    const box = clipped(each.element)
     const depth = elements.filter((outer, index) => index > 0 && outer.contains(each.element)).length + 1
     layers.push({
       index: layers.length,
@@ -214,8 +239,9 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     if (layer.kind !== "fixed" && shown && over > 1)
       issues.push({ kind: "spills", layer: layer.name, said: `${layer.name} reaches ${Math.round(over)} px past the edge` })
     if (!layer.opaque && !layer.decorative && layer.kind !== "tooltip" && layer.kind !== "raised") {
+      const backing = layers.slice(1, i).findLast((below) => below.opaque && elements[below.index].contains(elements[i]))
       const under = layers
-        .slice(1, i)
+        .slice(backing ? backing.index + 1 : 1, i)
         .find(
           (below) =>
             !below.decorative &&

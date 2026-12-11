@@ -34,6 +34,8 @@ Options
   --config    the Vite config file (default: Vite's own lookup)
   --base      where the plugin serves the gallery (default: /__lightbox/)
   --jobs      pages drawing at once (default: 4; whole-page flows use half, at least one)
+  --motion    shoot with motion on; by default pages ask for reduced motion, so each frame
+            shows where its transitions land
 `
 
 const { values: flags, positionals } = parseArgs({
@@ -55,6 +57,7 @@ const { values: flags, positionals } = parseArgs({
     config: { type: "string" },
     base: { type: "string", default: "/__lightbox/" },
     jobs: { type: "string", default: "4" },
+    motion: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 })
@@ -184,7 +187,7 @@ function sheetUrl(base, query, theme, widths) {
 }
 
 async function newPage(browser, width) {
-  const page = await browser.newPage({ deviceScaleFactor: 1 })
+  const page = await browser.newPage({ deviceScaleFactor: 1, reducedMotion: flags.motion ? "no-preference" : "reduce" })
   await page.setViewportSize({ width: Math.max(1280, Math.ceil(width)), height: 900 })
   return page
 }

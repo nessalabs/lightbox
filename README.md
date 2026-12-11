@@ -159,7 +159,14 @@ It reports:
   document.
 
 Elements that take no pointer (a grain, a glow) are decorative and never
-reported.
+reported. A layer is measured where it shows: cut to the ancestors that clip
+it, and left out when it is transparent, hidden, or inert and hidden from
+assistive tech (a sidebar slid away). A see-through layer inside an opaque one
+is only checked against what sits on that opaque layer.
+
+A frame is read where its motion lands: after `play` and each step, Lightbox
+waits for the transitions under it that end, and the CLI asks pages for reduced
+motion unless `--motion` is given.
 
 ## Coverage
 
