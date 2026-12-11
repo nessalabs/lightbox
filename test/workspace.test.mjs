@@ -1,11 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { fitScale, opened, restore, save, step, zoomLevels } from "../src/client/workspace.ts"
+import { fitScale, opened, restore, save, step, tabs, zoomLevels } from "../src/client/workspace.ts"
 
 const froms = [0.1, 0.25, 0.4, 0.5, 1, 1.2, 2, 3]
 const alphabet = [
   { kind: "toggle-left" },
-  { kind: "toggle-right" },
+  { kind: "toggle-panel" },
+  { kind: "tab", tab: "components" },
+  { kind: "tab", tab: "layers" },
+  { kind: "tab", tab: "nope" },
   { kind: "toggle-both" },
   { kind: "zoom", zoom: "fit" },
   { kind: "zoom", zoom: 1 },
@@ -17,7 +20,7 @@ const alphabet = [
   ]),
 ]
 const valid = (workspace) =>
-  typeof workspace.left === "boolean" && typeof workspace.right === "boolean" && (workspace.zoom === "fit" || zoomLevels.includes(workspace.zoom))
+  typeof workspace.left === "boolean" && typeof workspace.panel === "boolean" && tabs.includes(workspace.tab) && (workspace.zoom === "fit" || zoomLevels.includes(workspace.zoom))
 
 function* sequences(length) {
   if (length === 0) return yield []
@@ -37,17 +40,25 @@ test("every event sequence up to length 4 keeps the workspace's rules", () => {
         switch (event.kind) {
           case "toggle-left":
             assert.equal(workspace.left, !was.left)
-            assert.equal(workspace.right, was.right)
+            assert.equal(workspace.panel, was.panel)
             assert.deepEqual(step(workspace, event), was, "toggling twice is no change")
             break
-          case "toggle-right":
-            assert.equal(workspace.right, !was.right)
+          case "toggle-panel":
+            assert.equal(workspace.panel, !was.panel)
             assert.equal(workspace.left, was.left)
             assert.deepEqual(step(workspace, event), was, "toggling twice is no change")
             break
           case "toggle-both":
-            assert.equal(workspace.left, workspace.right, "both panels move together")
-            assert.equal(workspace.left, !was.left && !was.right, "closes when either was open")
+            assert.equal(workspace.left, workspace.panel, "both panels move together")
+            assert.equal(workspace.left, !was.left && !was.panel, "closes when either was open")
+            break
+          case "tab":
+            if (!tabs.includes(event.tab)) assert.equal(workspace, was, "an unknown tab changes nothing")
+            else {
+              assert.equal(workspace.tab, event.tab)
+              assert.equal(workspace.panel, true, "picking a tab opens the panel")
+              assert.equal(workspace.left, was.left)
+            }
             break
           case "zoom":
             if (event.zoom !== "fit" && !zoomLevels.includes(event.zoom)) assert.equal(workspace, was, "an unknown level changes nothing")
@@ -65,8 +76,10 @@ test("every event sequence up to length 4 keeps the workspace's rules", () => {
         if (event.kind !== "zoom" && event.kind !== "zoom-in" && event.kind !== "zoom-out") assert.equal(workspace.zoom, was.zoom, "panels never move the zoom")
         else {
           assert.equal(workspace.left, was.left, "zoom never moves the panels")
-          assert.equal(workspace.right, was.right, "zoom never moves the panels")
+          assert.equal(workspace.panel, was.panel, "zoom never moves the panels")
+          assert.equal(workspace.tab, was.tab, "zoom never moves the tab")
         }
+        if (event.kind !== "tab") assert.equal(workspace.tab, was.tab, "only picking a tab moves the tab")
         checked++
       }
     }
@@ -75,10 +88,10 @@ test("every event sequence up to length 4 keeps the workspace's rules", () => {
 })
 
 test("anything stored restores to a valid workspace", () => {
-  for (const raw of [null, undefined, "", "{", "null", "[]", "42", '{"left":"yes"}', '{"zoom":0.3}', '{"zoom":"fill"}', '{"left":false,"right":false,"zoom":2}']) {
+  for (const raw of [null, undefined, "", "{", "null", "[]", "42", '{"left":"yes"}', '{"zoom":0.3}', '{"zoom":"fill"}', '{"left":false,"panel":false,"zoom":2}', '{"tab":"x"}']) {
     assert.ok(valid(restore(raw)), String(raw))
   }
-  assert.deepEqual(restore('{"left":false,"right":true,"zoom":0.5}'), { left: false, right: true, zoom: 0.5 })
+  assert.deepEqual(restore('{"left":false,"panel":true,"tab":"checks","zoom":0.5}'), { left: false, panel: true, tab: "checks", zoom: 0.5 })
   assert.deepEqual(restore("{"), opened)
 })
 

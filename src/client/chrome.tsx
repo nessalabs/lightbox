@@ -4,17 +4,17 @@ import { coverage, type Entry, type Loaded } from "./model"
 import type { Shown } from "./route"
 import type { Workspace, WorkspaceEvent } from "./workspace"
 
-export function PanelIcon({ side }: { side: "left" | "right" }) {
+export function PanelIcon({ side }: { side: "left" | "bottom" }) {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
       <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
-      <path d={side === "left" ? "M6 2.75v10.5" : "M10 2.75v10.5"} />
+      <path d={side === "left" ? "M6 2.75v10.5" : "M1.75 9.5h12.5"} />
     </svg>
   )
 }
 
-export function PanelToggle({ side, open, act }: { side: "left" | "right"; open: boolean; act: (event: WorkspaceEvent) => void }) {
-  const what = side === "left" ? "features" : "inspector"
+export function PanelToggle({ side, open, act }: { side: "left" | "bottom"; open: boolean; act: (event: WorkspaceEvent) => void }) {
+  const what = side === "left" ? "features" : "details panel"
   return (
     <button
       type="button"
@@ -22,7 +22,7 @@ export function PanelToggle({ side, open, act }: { side: "left" | "right"; open:
       aria-pressed={open}
       aria-label={`${open ? "Hide" : "Show"} ${what}`}
       title={`${open ? "Hide" : "Show"} ${what} (${side === "left" ? "[" : "]"})`}
-      onClick={() => act({ kind: side === "left" ? "toggle-left" : "toggle-right" })}
+      onClick={() => act({ kind: side === "left" ? "toggle-left" : "toggle-panel" })}
     >
       <PanelIcon side={side} />
     </button>
@@ -121,7 +121,7 @@ export function TopBar({
             ))}
           </div>
         ) : null}
-        {view === "state" ? <PanelToggle side="right" open={workspace.right} act={act} /> : null}
+        {view === "state" ? <PanelToggle side="bottom" open={workspace.panel} act={act} /> : null}
       </div>
     </header>
   )

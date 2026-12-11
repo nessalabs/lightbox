@@ -833,7 +833,30 @@ html.lb-sheet-mode #lightbox-root {
 .lb-live-body {
   flex: 1;
   display: flex;
+  flex-direction: column;
   min-height: 0;
+}
+
+.lb-live-status {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 8px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--lb-field);
+  font-size: 11px;
+  color: var(--lb-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-live-status .lb-dot {
+  margin-right: 6px;
+}
+
+.lb-dot[data-tone="wait"] {
+  background: var(--lb-faint);
 }
 
 .lb-stage-wrap {
@@ -920,46 +943,203 @@ html.lb-sheet-mode #lightbox-root {
   color: var(--lb-ink-soft);
 }
 
-.lb-inspector {
-  width: 272px;
+.lb-panel {
+  height: 280px;
   flex: none;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--lb-line);
+  border-top: 1px solid var(--lb-line);
   background: var(--lb-panel);
-  overflow: auto;
 }
 
-.lb-inspector section {
+.lb-panel-tabs {
+  height: 34px;
+  flex: none;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 12px 14px 14px;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--lb-line);
 }
 
-.lb-inspector section:last-child {
-  border-bottom: 0;
+.lb-panel-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--lb-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
 }
 
-.lb-inspector h2 {
-  margin: 0 0 2px;
-  font-size: 11px;
-  font-weight: 600;
+.lb-panel-tabs [role="tab"]:hover {
   color: var(--lb-ink);
 }
 
-.lb-inspector p {
+.lb-panel-tabs [role="tab"][aria-selected="true"] {
+  color: var(--lb-ink);
+  border-bottom-color: var(--lb-accent);
+}
+
+.lb-panel-tabs [role="tab"] .lb-count {
+  margin-left: 0;
+}
+
+.lb-panel-tabs [role="tab"] .lb-dot {
+  width: 6px;
+  height: 6px;
+  margin: 0;
+}
+
+.lb-app .lb-panel-tabs .lb-panel-close {
+  align-self: center;
+  margin-left: auto;
+}
+
+.lb-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px 14px;
+}
+
+.lb-panel-empty {
+  margin: 4px 0;
+}
+
+.lb-panel-split {
+  height: 100%;
+  display: flex;
+  gap: 14px;
+}
+
+.lb-panel-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lb-since {
+  display: flex;
+  align-items: center;
+}
+
+.lb-since .lb-change {
   margin: 0;
   display: flex;
   align-items: center;
 }
 
-.lb-inspector .lb-button {
-  width: 100%;
+.lb-filter {
+  width: 260px;
+  height: 26px;
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--lb-line);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--lb-bg);
+  color: var(--lb-ink);
+  font-size: 12px;
+}
+
+.lb-filter:focus {
+  border-color: var(--lb-accent);
+}
+
+.lb-components {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px;
+}
+
+.lb-components li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--lb-line);
+  border-radius: 8px;
+  background: var(--lb-bg);
+}
+
+.lb-components code {
+  font: 600 12px/1.4 var(--lb-mono);
+  color: var(--lb-ink);
+}
+
+.lb-components .lb-muted {
+  font: 10px/1.4 var(--lb-mono);
+  overflow-wrap: anywhere;
+}
+
+.lb-details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.lb-details dt {
+  font-size: 11px;
+  color: var(--lb-muted);
+}
+
+.lb-details dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.lb-details .lb-button {
+  margin: 0;
+}
+
+.lb-exploded {
+  width: 380px;
+  flex: none;
+  display: flex;
+  align-items: center;
   justify-content: center;
-  margin-top: 4px;
+  border-radius: 8px;
+  background: var(--lb-table);
+  perspective: 900px;
+  overflow: hidden;
+}
+
+.lb-exploded-scene {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateX(56deg) rotateZ(-38deg);
+}
+
+.lb-exploded-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1px solid var(--lb-line-strong);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--lb-panel) 92%, transparent);
+  transition: background-color 120ms ease;
+}
+
+.lb-exploded-layer[data-clear] {
+  background: color-mix(in srgb, var(--lb-panel) 35%, transparent);
+  border-style: dashed;
+}
+
+.lb-exploded-layer[data-lit] {
+  background: color-mix(in srgb, var(--lb-accent) 40%, transparent);
+  border-color: var(--lb-accent);
 }
 
 .lb-tags {
@@ -974,19 +1154,6 @@ html.lb-sheet-mode #lightbox-root {
   border-radius: 5px;
   background: var(--lb-field);
   color: var(--lb-ink-soft);
-}
-
-.lb-source {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font: 11px/1.45 var(--lb-mono);
-  overflow-wrap: anywhere;
-}
-
-.lb-source .lb-muted {
-  font: 10px/1.45 var(--lb-mono);
 }
 
 .lb-checks {
@@ -1211,7 +1378,7 @@ html.lb-sheet-mode #lightbox-root {
   margin: 0 !important;
 }
 
-.lb-section-head .lb-icon-button {
+.lb-app .lb-section-head .lb-icon-button.lb-icon-small {
   margin-left: auto;
 }
 

@@ -74,8 +74,7 @@ function fiberOf(element: Element): Fiber | undefined {
   return key ? (element as unknown as Record<string, Fiber>)[key] : undefined
 }
 
-function ownOf(type: unknown): [string, string] | undefined {
-  const own = window.__lightboxOwn
+function ownOf(type: unknown, own = window.__lightboxOwn): [string, string] | undefined {
   if (!own || type === null || (typeof type !== "function" && typeof type !== "object")) return undefined
   return own.get(type) ?? own.get((type as { type?: unknown }).type) ?? own.get((type as { render?: unknown }).render)
 }
@@ -87,13 +86,32 @@ function ownOf(type: unknown): [string, string] | undefined {
  */
 export function componentsUnder(canvas: Element, ignore: Setup["ignoreComponents"] = []): UsedComponent[] {
   const top = fiberOf(canvas)
-  if (!top) return []
+  return top ? walkComponents(top.child, ignore, window.__lightboxOwn) : []
+}
+
+/**
+ * A whole page's own components: its document has its own React root and its
+ * own registry of the app's components, so the walk starts at that root and
+ * asks that window's registry.
+ */
+export function pageComponents(page: Document, ignore: Setup["ignoreComponents"] = []): UsedComponent[] {
+  const view = page.defaultView as (Window & { __lightboxOwn?: Map<unknown, [string, string]> }) | null
+  if (!view?.__lightboxOwn) return []
+  for (const element of [page.body, ...Array.from(page.body.querySelectorAll(":scope > *, :scope > * > *"))]) {
+    const key = Object.keys(element).find((name) => name.startsWith("__reactContainer$"))
+    const root = key ? (element as unknown as Record<string, Fiber>)[key] : undefined
+    if (root) return walkComponents(root.child, ignore, view.__lightboxOwn)
+  }
+  return []
+}
+
+function walkComponents(start: Fiber | null, ignore: Setup["ignoreComponents"] = [], registry?: Map<unknown, [string, string]>): UsedComponent[] {
   const found: UsedComponent[] = []
   const seen = new Set<string>()
   const skipped = (name: string) => /Provider$/.test(name) || ignore.some((rule) => (typeof rule === "string" ? rule === name : rule.test(name)))
   const walk = (node: Fiber | null) => {
     for (let at = node; at; at = at.sibling) {
-      const own = ownOf(at.elementType) ?? ownOf(at.type)
+      const own = ownOf(at.elementType, registry) ?? ownOf(at.type, registry)
       if (own && !seen.has(own[0] + own[1]) && !skipped(own[0])) {
         seen.add(own[0] + own[1])
         found.push({ name: own[0], file: own[1] })
@@ -101,7 +119,7 @@ export function componentsUnder(canvas: Element, ignore: Setup["ignoreComponents
       walk(at.child)
     }
   }
-  walk(top.child)
+  walk(start)
   return found
 }
 
@@ -305,7 +323,7 @@ function Drawn(props: FrameProps) {
         theme,
         status: after.phase,
         checks: checks.current,
-        components: element ? componentsUnder(element, setup.ignoreComponents) : [],
+        components: root && root.ownerDocument !== document ? pageComponents(root.ownerDocument, setup.ignoreComponents) : element ? componentsUnder(element, setup.ignoreComponents) : [],
         layers: now.layers && root ? readLayersRef.current : undefined,
       }
       reported.current = settled

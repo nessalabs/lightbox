@@ -14,12 +14,16 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
 - **Live.** Each state is the real component, not a picture: click it, type,
   drag its edge to resize, walk a flow with ← and →. It sits on a canvas you
   zoom like a design tool (Fit, 100%, `-` and `=`, ⇧1 fits, ⇧0 is actual
-  size), with an inspector beside it. Every view has a URL.
-- **Workspace.** The features sidebar (`[`) and the inspector (`]`) each hide
-  and show; `\` hides or shows both. The chrome follows the app's dark or light
+  size), with a details panel below it: Layers (with an exploded view),
+  Components, Checks and Details. Every view has a URL.
+- **Workspace.** The features sidebar lists every state, step and cell of the
+  open feature; click one to see it full size. The sidebar (`[`) and the
+  details panel (`]`) each hide and show; `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
-- **Layers.** What a state is built from, bottom to top (hover one to outline
-  it on the canvas), and what is wrong with it: a cover that lets what it hides show through, a
+- **Components.** The app's own components a state renders, whole pages
+  included, each with its file.
+- **Layers.** What a state is built from, bottom to top, with an exploded view
+  (hover one to outline it on the canvas), and what is wrong with it: a cover that lets what it hides show through, a
   panel that spills past the edge, two surfaces tied on z-index. Each flow step
   says which layers opened and closed since the step before.
 - **Coverage.** An inventory names every feature's states and flows; the

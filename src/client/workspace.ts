@@ -4,9 +4,11 @@
  * button and key goes through `step`, and it is kept across visits in
  * localStorage through `save` and `restore`.
  *
- *   panels: each of left (features) and right (inspector) is open or closed.
- *     toggle-left / toggle-right flip one; toggle-both closes both when either
- *     is open, else opens both, the way a design tool hides its UI.
+ *   panels: the features sidebar (left) and the live view's bottom panel are
+ *     each open or closed. toggle-left / toggle-panel flip one; toggle-both
+ *     closes both when either is open, else opens both, the way a design tool
+ *     hides its UI.
+ *   tab: which of the bottom panel's tabs shows. Picking a tab opens the panel.
  *   zoom: "fit" (scale to the room, never above 100%) or one of `zoomLevels`.
  *     zoom-in / zoom-out move from the scale on screen to the next level, so
  *     stepping out of "fit" lands on a real level, never between two.
@@ -15,15 +17,20 @@
  */
 export type Zoom = "fit" | number
 
+export const tabs = ["layers", "components", "checks", "details"] as const
+export type Tab = (typeof tabs)[number]
+
 export interface Workspace {
   readonly left: boolean
-  readonly right: boolean
+  readonly panel: boolean
+  readonly tab: Tab
   readonly zoom: Zoom
 }
 
 export type WorkspaceEvent =
   | { readonly kind: "toggle-left" }
-  | { readonly kind: "toggle-right" }
+  | { readonly kind: "toggle-panel" }
+  | { readonly kind: "tab"; readonly tab: Tab }
   | { readonly kind: "toggle-both" }
   | { readonly kind: "zoom"; readonly zoom: Zoom }
   | { readonly kind: "zoom-in"; readonly from: number }
@@ -31,7 +38,9 @@ export type WorkspaceEvent =
 
 export const zoomLevels: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2]
 
-export const opened: Workspace = { left: true, right: true, zoom: "fit" }
+export const opened: Workspace = { left: true, panel: true, tab: "layers", zoom: "fit" }
+
+const isTab = (tab: unknown): tab is Tab => (tabs as readonly unknown[]).includes(tab)
 
 const isLevel = (zoom: unknown): zoom is number => typeof zoom === "number" && zoomLevels.includes(zoom)
 
@@ -39,12 +48,14 @@ export function step(was: Workspace, event: WorkspaceEvent): Workspace {
   switch (event.kind) {
     case "toggle-left":
       return { ...was, left: !was.left }
-    case "toggle-right":
-      return { ...was, right: !was.right }
+    case "toggle-panel":
+      return { ...was, panel: !was.panel }
     case "toggle-both": {
-      const show = !was.left && !was.right
-      return { ...was, left: show, right: show }
+      const show = !was.left && !was.panel
+      return { ...was, left: show, panel: show }
     }
+    case "tab":
+      return !isTab(event.tab) || (was.panel && was.tab === event.tab) ? was : { ...was, panel: true, tab: event.tab }
     case "zoom":
       return event.zoom === "fit" || isLevel(event.zoom) ? (event.zoom === was.zoom ? was : { ...was, zoom: event.zoom }) : was
     case "zoom-in": {
@@ -77,7 +88,8 @@ export function restore(raw: string | null | undefined): Workspace {
   const stored = (read && typeof read === "object" ? read : {}) as Record<string, unknown>
   return {
     left: typeof stored.left === "boolean" ? stored.left : opened.left,
-    right: typeof stored.right === "boolean" ? stored.right : opened.right,
+    panel: typeof stored.panel === "boolean" ? stored.panel : opened.panel,
+    tab: isTab(stored.tab) ? stored.tab : opened.tab,
     zoom: stored.zoom === "fit" || isLevel(stored.zoom) ? stored.zoom : opened.zoom,
   }
 }

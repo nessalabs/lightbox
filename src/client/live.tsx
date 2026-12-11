@@ -5,9 +5,11 @@ import { Frame, type Settled } from "./frame"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
 import type { Shown } from "./route"
-import { fitScale, typing, zoomLevels, type Workspace, type WorkspaceEvent } from "./workspace"
+import { fitScale, tabs, typing, zoomLevels, type Tab, type Workspace, type WorkspaceEvent } from "./workspace"
 
 const stagePad = 40
+
+const tabNames: Record<Tab, string> = { layers: "Layers", components: "Components", checks: "Checks", details: "Details" }
 
 type Go = (next: Partial<Shown>) => void
 
@@ -42,6 +44,7 @@ export function Live({
   const [before, setBefore] = useState<Layers>()
   const [lit, setLit] = useState<number>()
   const [copied, setCopied] = useState(false)
+  const [filter, setFilter] = useState("")
   const [comparing, setComparing] = useState(false)
   const [content, setContent] = useState({ width: 0, height: 0 })
   const [shownWidth, setShownWidth] = useState(width)
@@ -119,6 +122,10 @@ export function Live({
           {state.part ? <span>{state.part.entryName}</span> : null}
           <strong>{stepPart ? `${stepPart.index + 1}. ${state.name}` : state.name}</strong>
         </nav>
+        <span className="lb-live-status" title={result?.status.kind === "failed" ? result.status.message : undefined}>
+          <i className="lb-dot" data-tone={!result ? "wait" : result.status.kind === "failed" ? "bad" : "good"} />
+          {!result ? "Drawing" : result.status.kind === "failed" ? "Failed" : `${result.status.ms} ms`}
+        </span>
         <div className="lb-live-tools">
           {family.length > 1 ? (
             <div className="lb-stepper" role="group" aria-label="Siblings">
@@ -214,169 +221,201 @@ export function Live({
             </button>
           </div>
         </div>
-        {workspace.right ? (
-          <aside className="lb-inspector" aria-label="Inspector">
-            <section>
-              <h2>Status</h2>
-              {!result ? (
-                <p className="lb-muted">Drawing…</p>
-              ) : result.status.kind === "failed" ? (
-                <p>
-                  <i className="lb-dot" data-tone="bad" />
-                  Failed after {result.status.ms} ms
-                </p>
-              ) : (
-                <p>
-                  <i className="lb-dot" data-tone="good" />
-                  Drawn in {result.status.ms} ms{result.checks.length > 0 ? ", checks passed" : ""}
-                </p>
-              )}
-              {stepPart ? <p className="lb-muted">Drawn fresh and taken through steps 1 to {stepPart.index + 1}.</p> : null}
-            </section>
-            {result && result.checks.length > 0 ? (
-              <section>
-                <h2>Checks</h2>
-                <ul className="lb-checks">
-                  {result.checks.map((check, index) => (
-                    <li key={index} data-holds={check.holds}>
-                      {check.said}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {stepPart && at > 0 ? (
-              <section>
-                <h2>Since step {at}</h2>
-                {change ? (
-                  <p className="lb-change">
-                    {change.opened.length === 0 && change.closed.length === 0 ? "Same layers." : null}
-                    {change.opened.map((name, index) => (
-                      <span key={`o${index}`} data-tone="good">
-                        + {name}
-                      </span>
-                    ))}
-                    {change.closed.map((name, index) => (
-                      <span key={`c${index}`} data-tone="muted">
-                        − {name}
-                      </span>
-                    ))}
-                  </p>
-                ) : (
-                  <button
-                    type="button"
-                    className="lb-button"
-                    disabled={comparing}
-                    onClick={() => {
-                      setComparing(true)
-                      stopComparing.current = readBefore(family[at - 1], feature, setup, theme, width, (layers) => {
-                        stopComparing.current = null
-                        setComparing(false)
-                        setBefore(layers)
-                      })
-                    }}
-                  >
-                    {comparing ? `Drawing step ${at}…` : `Compare layers with step ${at}`}
-                  </button>
-                )}
-              </section>
-            ) : null}
-            <section>
-              <div className="lb-section-head">
-                <h2>Layers</h2>
-                {layers ? <span className="lb-muted">{layers.layers.length}</span> : null}
-                <button type="button" className="lb-icon-button lb-icon-small" aria-label="Read layers again" title="Read layers again" disabled={!result} onClick={read}>
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                    <path d="M13 8a5 5 0 1 1-1.6-3.7" />
-                    <path d="M13 2.5v3h-3" />
-                  </svg>
+        {workspace.panel ? (
+          <section className="lb-panel" aria-label="Details">
+            <div className="lb-panel-tabs" role="tablist">
+              {tabs.map((tab) => (
+                <button key={tab} type="button" role="tab" aria-selected={workspace.tab === tab} onClick={() => act({ kind: "tab", tab })}>
+                  {tabNames[tab]}
+                  {tab === "layers" && layers ? <span className="lb-count">{layers.layers.length}</span> : null}
+                  {tab === "layers" && layers && layers.issues.length > 0 ? <i className="lb-dot" data-tone="bad" /> : null}
+                  {tab === "components" && result ? <span className="lb-count">{result.components.length}</span> : null}
+                  {tab === "checks" && result ? <span className="lb-count">{result.checks.length}</span> : null}
                 </button>
-              </div>
-              {!layers ? (
-                <p className="lb-muted">Read once the state settles.</p>
-              ) : (
-                <>
-                  {layers.issues.length > 0 ? (
-                    <ul className="lb-issues">
-                      {layers.issues.map((issue, index) => (
-                        <li key={index} data-kind={issue.kind}>
-                          {issue.said}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="lb-muted lb-note">Nothing shows through, spills or ties.</p>
-                  )}
-                  <ol className="lb-layers" onPointerLeave={() => setLit(undefined)}>
-                    {[...layers.layers].reverse().map((layer) => (
-                      <li
-                        key={layer.index}
-                        data-lit={lit === layer.index || undefined}
-                        style={{ paddingLeft: 8 + layer.depth * 12 }}
-                        onPointerEnter={() => setLit(layer.index)}
-                        title={`${layer.kind} · ${layer.box.width}×${layer.box.height}${layer.opaque ? "" : " · clear"}`}
-                      >
-                        <span className="lb-layer-name">{layer.name}</span>
-                        <span className="lb-layer-kind">{layer.kind}</span>
-                        <span className="lb-layer-size">
-                          {layer.box.width}×{layer.box.height}
-                        </span>
+              ))}
+              <button type="button" className="lb-icon-button lb-icon-small lb-panel-close" aria-label="Hide details panel" title="Hide details panel (])" onClick={() => act({ kind: "toggle-panel" })}>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
+            <div className="lb-panel-body" role="tabpanel">
+              {workspace.tab === "layers" ? (
+                !layers ? (
+                  <p className="lb-muted lb-panel-empty">Layers are read once the state settles.</p>
+                ) : (
+                  <div className="lb-panel-split">
+                    <div className="lb-panel-list">
+                      <div className="lb-section-head">
+                        {layers.issues.length > 0 ? (
+                          <span className="lb-failed">
+                            {layers.issues.length} issue{layers.issues.length > 1 ? "s" : ""}
+                          </span>
+                        ) : (
+                          <span className="lb-muted">Nothing shows through, spills or ties. Read in {layers.ms} ms.</span>
+                        )}
+                        <button type="button" className="lb-icon-button lb-icon-small" aria-label="Read layers again" title="Read layers again" disabled={!result} onClick={read}>
+                          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                            <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+                            <path d="M13 2.5v3h-3" />
+                          </svg>
+                        </button>
+                      </div>
+                      {layers.issues.length > 0 ? (
+                        <ul className="lb-issues">
+                          {layers.issues.map((issue, index) => (
+                            <li key={index} data-kind={issue.kind}>
+                              {issue.said}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {stepPart && at > 0 ? (
+                        <div className="lb-since">
+                          {change ? (
+                            <p className="lb-change">
+                              <span className="lb-muted">Since step {at}:</span>
+                              {change.opened.length === 0 && change.closed.length === 0 ? "Same layers." : null}
+                              {change.opened.map((name, index) => (
+                                <span key={`o${index}`} data-tone="good">
+                                  + {name}
+                                </span>
+                              ))}
+                              {change.closed.map((name, index) => (
+                                <span key={`c${index}`} data-tone="muted">
+                                  − {name}
+                                </span>
+                              ))}
+                            </p>
+                          ) : (
+                            <button
+                              type="button"
+                              className="lb-button"
+                              disabled={comparing}
+                              onClick={() => {
+                                setComparing(true)
+                                stopComparing.current = readBefore(family[at - 1], feature, setup, theme, width, (layers) => {
+                                  stopComparing.current = null
+                                  setComparing(false)
+                                  setBefore(layers)
+                                })
+                              }}
+                            >
+                              {comparing ? `Drawing step ${at}…` : `Compare layers with step ${at}`}
+                            </button>
+                          )}
+                        </div>
+                      ) : null}
+                      <ol className="lb-layers" onPointerLeave={() => setLit(undefined)}>
+                        {[...layers.layers].reverse().map((layer) => (
+                          <li
+                            key={layer.index}
+                            data-lit={lit === layer.index || undefined}
+                            style={{ paddingLeft: 8 + layer.depth * 12 }}
+                            onPointerEnter={() => setLit(layer.index)}
+                          >
+                            <span className="lb-layer-name">{layer.name}</span>
+                            <span className="lb-layer-kind">{layer.kind}</span>
+                            <span className="lb-layer-size">
+                              {layer.box.width}×{layer.box.height}
+                              {layer.opaque ? "" : " · clear"}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                    <Exploded layers={layers.layers} lit={lit} light={setLit} />
+                  </div>
+                )
+              ) : workspace.tab === "components" ? (
+                !result ? (
+                  <p className="lb-muted lb-panel-empty">Drawing…</p>
+                ) : result.components.length === 0 ? (
+                  <p className="lb-muted lb-panel-empty">None of the app's own components.</p>
+                ) : (
+                  <>
+                  <input
+                    className="lb-filter"
+                    value={filter}
+                    placeholder={`Filter ${result.components.length} components`}
+                    aria-label="Filter components"
+                    onChange={(event) => setFilter(event.target.value)}
+                  />
+                  <ul className="lb-components">
+                    {result.components.filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase())).map((used) => (
+                      <li key={used.name + used.file}>
+                        <code>{used.name}</code>
+                        <span className="lb-muted">{used.file.replace(/^\//, "")}</span>
                       </li>
                     ))}
-                  </ol>
-                </>
-              )}
-            </section>
-            {state.tags.length > 0 ? (
-              <section>
-                <h2>Tags</h2>
-                <div className="lb-tags">
-                  {state.tags.map((tag) => (
-                    <button key={tag} type="button" className="lb-tag" onClick={() => go({ route: { view: "tag", tag } })}>
-                      {tag}
+                  </ul>
+                  </>
+                )
+              ) : workspace.tab === "checks" ? (
+                !result ? (
+                  <p className="lb-muted lb-panel-empty">Drawing…</p>
+                ) : result.checks.length === 0 ? (
+                  <p className="lb-muted lb-panel-empty">This state runs no checks.</p>
+                ) : (
+                  <ul className="lb-checks">
+                    {result.checks.map((check, index) => (
+                      <li key={index} data-holds={check.holds}>
+                        {check.said}
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : (
+                <dl className="lb-details">
+                  <dt>Status</dt>
+                  <dd>
+                    {!result ? "Drawing…" : result.status.kind === "failed" ? `Failed after ${result.status.ms} ms` : `Drawn in ${result.status.ms} ms`}
+                    {stepPart ? `, taken through steps 1 to ${stepPart.index + 1}` : ""}
+                  </dd>
+                  {result?.status.kind === "failed" ? (
+                    <>
+                      <dt>Error</dt>
+                      <dd>
+                        <pre className="lb-error">{result.status.message}</pre>
+                      </dd>
+                    </>
+                  ) : null}
+                  {state.tags.length > 0 ? (
+                    <>
+                      <dt>Tags</dt>
+                      <dd className="lb-tags">
+                        {state.tags.map((tag) => (
+                          <button key={tag} type="button" className="lb-tag" onClick={() => go({ route: { view: "tag", tag } })}>
+                            {tag}
+                          </button>
+                        ))}
+                      </dd>
+                    </>
+                  ) : null}
+                  <dt>Source</dt>
+                  <dd>
+                    <code className="lb-file">{file}</code>
+                  </dd>
+                  <dt>Link</dt>
+                  <dd>
+                    <button
+                      type="button"
+                      className="lb-button"
+                      title={link.replace(location.origin, "")}
+                      onClick={() =>
+                        void navigator.clipboard?.writeText(link).then(() => {
+                          setCopied(true)
+                          setTimeout(() => setCopied(false), 1200)
+                        })
+                      }
+                    >
+                      {copied ? "Link copied" : "Copy link to this view"}
                     </button>
-                  ))}
-                </div>
-              </section>
-            ) : null}
-            {result ? (
-              <section>
-                <h2>Components</h2>
-                <div className="lb-tags">
-                  {result.components.length === 0 ? <span className="lb-muted">{state.page ? "Inside the page's own document" : "None of the app's own"}</span> : null}
-                  {result.components.map((used) => (
-                    <code key={used.name + used.file} className="lb-component" title={used.file}>
-                      {used.name}
-                    </code>
-                  ))}
-                </div>
-              </section>
-            ) : null}
-            <section>
-              <h2>Source</h2>
-              <div className="lb-source" title={file}>
-                <span>{file.split("/").at(-1)}</span>
-                <span className="lb-muted">{file.split("/").slice(0, -1).join("/")}</span>
-              </div>
-              <button
-                type="button"
-                className="lb-button"
-                title={link.replace(location.origin, "")}
-                onClick={() =>
-                  void navigator.clipboard?.writeText(link).then(() => {
-                    setCopied(true)
-                    setTimeout(() => setCopied(false), 1200)
-                  })
-                }
-              >
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-                  <path d="M6.5 9.5 9.5 6.5" />
-                  <path d="M7 4.5 8.5 3a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5 7.5 13A2.5 2.5 0 0 1 4 9.5L5.5 8" />
-                </svg>
-                {copied ? "Link copied" : "Copy link to this view"}
-              </button>
-            </section>
-          </aside>
+                  </dd>
+                </dl>
+              )}
+            </div>
+          </section>
         ) : null}
       </div>
     </div>
@@ -438,6 +477,34 @@ function Outline({ layer, root, board, scale }: { layer?: Layer; root: HTMLEleme
       }}
     >
       <span style={{ transform: `scale(${1 / scale})`, transformOrigin: "0 100%" }}>{layer.name}</span>
+    </div>
+  )
+}
+
+/** The layers pulled apart in depth, bottom to top: boxes only, so it costs nothing to draw. */
+function Exploded({ layers, lit, light }: { layers: readonly Layer[]; lit?: number; light: (index?: number) => void }) {
+  const page = layers[0]?.box ?? { width: 1, height: 1 }
+  const scale = Math.min(240 / page.width, 120 / page.height)
+  return (
+    <div className="lb-exploded" onPointerLeave={() => light(undefined)}>
+      <div className="lb-exploded-scene" style={{ width: page.width * scale, height: page.height * scale }}>
+        {layers.map((layer) => (
+          <div
+            key={layer.index}
+            className="lb-exploded-layer"
+            data-kind={layer.kind}
+            data-lit={lit === layer.index || undefined}
+            data-clear={!layer.opaque || undefined}
+            style={{
+              width: Math.max(2, layer.box.width * scale),
+              height: Math.max(2, layer.box.height * scale),
+              transform: `translate3d(${layer.box.x * scale}px, ${layer.box.y * scale}px, ${layer.index * 18}px)`,
+            }}
+            onPointerEnter={() => light(layer.index)}
+            title={layer.name}
+          />
+        ))}
+      </div>
     </div>
   )
 }

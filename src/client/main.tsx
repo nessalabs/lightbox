@@ -123,7 +123,7 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || typing()) return
-      const panel = event.key === "[" ? "toggle-left" : event.key === "]" ? "toggle-right" : event.key === "\\" ? "toggle-both" : undefined
+      const panel = event.key === "[" ? "toggle-left" : event.key === "]" ? "toggle-panel" : event.key === "\\" ? "toggle-both" : undefined
       if (!panel) return
       event.preventDefault()
       act({ kind: panel })
