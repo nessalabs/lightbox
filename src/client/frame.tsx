@@ -1,30 +1,30 @@
 import { Component, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Feature, Setup } from "../index"
+import { interactions } from "./interact"
+import { readLayers, type Layers } from "./layers"
 import type { LoadedState } from "./model"
+import { isFinal, next, restart, settledBy, started, type Phase, type Run, type RunEvent } from "./run"
+import { pageSlot, useNear } from "./schedule"
 
 export interface Check {
   readonly said: string
   readonly holds: boolean
 }
 
-export type FrameStatus =
-  | { readonly kind: "drawing" }
-  | { readonly kind: "drawn"; readonly ms: number }
-  | { readonly kind: "failed"; readonly ms: number; readonly message: string }
+export type FrameStatus = Phase
 
 export interface Settled {
   readonly id: string
   readonly width: number
   readonly theme: string
-  readonly status: FrameStatus
+  readonly status: Extract<Phase, { kind: "drawn" | "failed" }>
   readonly checks: readonly Check[]
   readonly components: readonly UsedComponent[]
+  /** Read only when asked for, with `?layers` or from the live view. */
+  readonly layers?: Layers
 }
 
-class Boundary extends Component<
-  { onError: (error: unknown) => void; children: ReactNode },
-  { failed: boolean }
-> {
+class Boundary extends Component<{ onError: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
@@ -39,8 +39,7 @@ class Boundary extends Component<
 
 function frames(count: number): Promise<void> {
   return new Promise((resolve) => {
-    const step = (left: number) =>
-      left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1))
+    const step = (left: number) => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)))
     step(count)
   })
 }
@@ -64,6 +63,8 @@ export interface UsedComponent {
 declare global {
   interface Window {
     __lightboxOwn?: Map<unknown, [string, string]>
+    /** Set by the CLI: called after each flow step, and waited on, so it can shoot every step from one run. */
+    __lightboxStepped?: (id: string, width: number, step: number, layers?: Layers) => Promise<void>
   }
 }
 
@@ -103,73 +104,187 @@ export function componentsUnder(canvas: Element, ignore: Setup["ignoreComponents
   return found
 }
 
-/**
- * One state drawn at one width: its own mount, so each frame gets its own
- * fixture. Settles once it is drawn, fonts are in and `play` has finished,
- * and says so on `data-lightbox-status` for scripts and through `onSettled`.
- */
-export function Frame({
-  state,
-  feature,
-  setup,
-  width,
-  theme,
-  resizable,
-  caption = true,
-  onSettled,
-}: {
+const loaded = (frame: HTMLIFrameElement) =>
+  new Promise<void>((resolve, reject) => {
+    const document = frame.contentDocument
+    if (document && document.readyState === "complete" && document.location.href !== "about:blank") return resolve()
+    frame.addEventListener("load", () => resolve(), { once: true })
+    frame.addEventListener("error", () => reject(new Error(`${frame.src} did not load`)), { once: true })
+  })
+
+/** Where a page frame's helpers look once it has loaded and shows what it waits for. */
+async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeout: number): Promise<HTMLElement> {
+  const frame = canvas.querySelector<HTMLIFrameElement>("iframe[data-lightbox-page]")
+  if (!frame) return canvas
+  await loaded(frame)
+  const document = frame.contentDocument
+  if (!document) throw new Error(`${frame.src} is not on this origin, so it cannot be played`)
+  setup.themes?.find((each) => each.name === theme)?.apply(document)
+  const ready = frame.dataset.lightboxReady
+  const deadline = performance.now() + timeout
+  while (ready ? !document.querySelector(ready) : document.body.childElementCount === 0) {
+    if (performance.now() > deadline) throw new Error(`${frame.src} never showed ${ready ?? "anything"}`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  await (document.fonts?.ready ?? Promise.resolve())
+  return document.body
+}
+
+export interface FrameProps {
   state: LoadedState
   feature: Feature
   setup: Setup
   width: number
   theme: string
   resizable?: boolean
-  caption?: boolean
+  caption?: ReactNode
+  /** Draw only near the viewport; a page frame also lets go of its document once far away. */
+  lazy?: boolean
+  /** Read the frame's layers once it settles. */
+  layers?: boolean
   onSettled?: (settled: Settled) => void
-}) {
+  /** Hands out where the frame's helpers look, for the live view's layer reading. */
+  onRoot?: (root: HTMLElement) => void
+  /** Draw a whole-page frame smaller, as a thumbnail: it still runs at its real width. */
+  scale?: number
+}
+
+/**
+ * One state drawn at one width: its own mount, so each frame gets its own
+ * fixture. Lazy frames draw once near the viewport; a page frame waits for a
+ * page slot, so only a few whole pages are alive at once.
+ */
+export function Frame(props: FrameProps) {
+  const holder = useRef<HTMLDivElement>(null)
+  const near = useNear(holder, props.lazy === true, props.state.page !== undefined)
+  const [slot, setSlot] = useState<(() => void) | null>(null)
+  const wantsSlot = props.state.page !== undefined && near
+  useEffect(() => {
+    if (!wantsSlot) return
+    let release: (() => void) | null = null
+    let gone = false
+    void pageSlot().then((free) => {
+      if (gone) free()
+      else {
+        release = free
+        setSlot(() => free)
+      }
+    })
+    return () => {
+      gone = true
+      release?.()
+      setSlot(null)
+    }
+  }, [wantsSlot])
+  const drawing = near && (props.state.page === undefined || slot !== null)
+  const height = props.state.page?.height
+  const scale = props.state.page && props.scale && props.scale < 1 ? props.scale : undefined
+  return (
+    <figure
+      ref={holder}
+      className="lb-frame"
+      data-lightbox-frame={props.state.id}
+      data-lightbox-width={props.width}
+      data-lightbox-status={drawing ? undefined : "waiting"}
+    >
+      {drawing ? (
+        <Drawn {...props} scale={scale} />
+      ) : (
+        <>
+          {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
+          <div className="lb-canvas lb-canvas-waiting" style={{ width: props.width * (scale ?? 1), height: (height ?? 120) * (scale ?? 1) }} />
+        </>
+      )}
+    </figure>
+  )
+}
+
+function Drawn({ state, feature, setup, width, theme, resizable, caption, layers, onSettled, onRoot, scale }: FrameProps) {
   const canvas = useRef<HTMLDivElement>(null)
-  const [status, setStatus] = useState<FrameStatus>({ kind: "drawing" })
+  const run = useRef<Run>(started)
+  const [phase, setPhase] = useState<Phase>(started.phase)
   const [shownWidth, setShownWidth] = useState(width)
   const [liveWidth, setLiveWidth] = useState(width)
-  const settledRef = useRef(false)
-  const started = useRef(performance.now())
+  const begun = useRef(performance.now())
   const checks = useRef<Check[]>([])
+  const rootRef = useRef<HTMLElement | null>(null)
+  const elapsed = () => Math.round(performance.now() - begun.current)
 
-  const settle = (next: FrameStatus) => {
-    if (settledRef.current) return
-    settledRef.current = true
-    setStatus(next)
-    const components = canvas.current ? componentsUnder(canvas.current, setup.ignoreComponents) : []
-    onSettled?.({ id: state.id, width, theme, status: next, checks: checks.current, components })
+  type Heard = RunEvent extends infer Each ? (Each extends RunEvent ? Omit<Each, "version"> : never) : never
+  /** Hears an event of run `version`, the current run by default; a late one from an older run is dropped by the reducer. */
+  const hear = (event: Heard, version = run.current.version) => {
+    const before = run.current
+    const after = next(before, { ...event, version } as RunEvent)
+    if (after === before) return
+    run.current = after
+    if (!after.gone) setPhase(after.phase)
+    if (settledBy(before, after) && isFinal(after.phase)) {
+      const element = canvas.current
+      const root = rootRef.current ?? element
+      onSettled?.({
+        id: state.id,
+        width,
+        theme,
+        status: after.phase,
+        checks: checks.current,
+        components: element ? componentsUnder(element, setup.ignoreComponents) : [],
+        layers: layers && root ? readLayers(root, setup.layers) : undefined,
+      })
+    }
   }
-  const elapsed = () => Math.round(performance.now() - started.current)
 
   useEffect(() => {
-    let cancelled = false
+    run.current = restart(run.current)
+    const version = run.current.version
+    const mine = () => run.current.version === version && !run.current.gone
+    begun.current = performance.now()
+    checks.current = []
+    const timeout = state.page ? 30_000 : 10_000
+    const timer = setTimeout(() => hear({ kind: "error", ms: elapsed(), message: `Timed out: not settled after ${timeout / 1000} s` }, version), timeout)
     void (async () => {
       try {
         await document.fonts.ready
         await frames(2)
-        if (cancelled || settledRef.current) return
         const element = canvas.current
-        if (!element) return
-        await state.state.play?.({
-          canvas: element,
-          width,
-          theme,
-          check: (said, holds) => {
-            checks.current = [...checks.current, { said, holds }]
-            if (!holds) throw new Error(`Check failed: ${said}`)
+        if (!element || !mine()) return
+        const root = await pageRoot(element, setup, theme, timeout)
+        if (!mine()) return
+        rootRef.current = root
+        onRoot?.(root)
+        hear({ kind: "ready" }, version)
+        if (!mine() || isFinal(run.current.phase)) return
+        const context = interactions(
+          {
+            canvas: element,
+            width,
+            theme,
+            check: (said, holds) => {
+              checks.current = [...checks.current, { said, holds }]
+              if (!holds) throw new Error(`Check failed: ${said}`)
+            },
           },
-        })
+          () => rootRef.current ?? element,
+        )
+        await state.state.play?.(context)
+        for (const [index, [, step]] of (state.steps ?? []).entries()) {
+          if (!mine() || isFinal(run.current.phase)) return
+          await step(context)
+          await frames(2)
+          if (index + 1 < (state.steps ?? []).length) hear({ kind: "stepped", step: index + 1 }, version)
+          const stepped = window.__lightboxStepped
+          if (stepped) await stepped(state.id, width, index, layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
+        }
         await frames(2)
-        if (!cancelled) settle({ kind: "drawn", ms: elapsed() })
+        hear({ kind: "played", ms: elapsed() }, version)
       } catch (error) {
-        if (!cancelled) settle({ kind: "failed", ms: elapsed(), message: messageOf(error) })
+        hear({ kind: "error", ms: elapsed(), message: messageOf(error) }, version)
+      } finally {
+        clearTimeout(timer)
       }
     })()
     return () => {
-      cancelled = true
+      clearTimeout(timer)
+      hear({ kind: "gone" }, version)
     }
     // One run per mount: the parent remounts a frame by key to draw it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,32 +314,32 @@ export function Frame({
   useEffect(() => setLiveWidth(width), [width])
 
   let drawn: ReactNode = (
-    <Boundary onError={(error) => settle({ kind: "failed", ms: elapsed(), message: messageOf(error) })}>
-        {state.state.render()}
-    </Boundary>
+    <Boundary onError={(error) => hear({ kind: "error", ms: elapsed(), message: messageOf(error) })}>{state.state.render()}</Boundary>
   )
   if (feature.wrap) drawn = feature.wrap(drawn)
-  if (setup.wrap) drawn = setup.wrap(drawn, { theme, width })
+  if (setup.wrap && !state.page) drawn = setup.wrap(drawn, { theme, width })
 
   return (
-    <figure
-      className="lb-frame"
-      data-lightbox-frame={state.id}
-      data-lightbox-width={width}
-      data-lightbox-status={status.kind}
-    >
-      {caption ? (
+    <>
+      {caption !== null ? (
         <figcaption className="lb-frame-caption">
-          <span>{resizable ? `${shownWidth} px` : `${width} px`}</span>
-          {status.kind === "failed" ? <span className="lb-failed">failed</span> : null}
+          <span>{caption ?? (resizable ? `${shownWidth} px` : `${width} px`)}</span>
+          {phase.kind === "failed" ? <span className="lb-failed">failed</span> : null}
         </figcaption>
       ) : null}
-      <div className="lb-canvas-row">
+      <div
+        className="lb-canvas-row"
+        data-lightbox-status={phase.kind}
+        style={scale && state.page ? { width: width * scale, height: state.page.height * scale } : undefined}
+      >
         <div
           ref={canvas}
           className="lb-canvas"
           data-lightbox-canvas
-          style={{ width: resizable ? liveWidth : width }}
+          style={{
+            width: resizable ? liveWidth : width,
+            ...(scale ? { transform: `scale(${scale})`, transformOrigin: "0 0", flex: "none" } : {}),
+          }}
         >
           {drawn}
         </div>
@@ -234,7 +349,7 @@ export function Frame({
           </div>
         ) : null}
       </div>
-      {status.kind === "failed" ? <pre className="lb-error">{status.message}</pre> : null}
-    </figure>
+      {phase.kind === "failed" ? <pre className="lb-error">{phase.message}</pre> : null}
+    </>
   )
 }

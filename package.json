@@ -1,6 +1,6 @@
 {
   "name": "@nessalabs/lightbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Every state of a feature on one live page, for React + Vite apps, and a CLI that shoots them all for agents.",
   "type": "module",
   "license": "UNLICENSED",
