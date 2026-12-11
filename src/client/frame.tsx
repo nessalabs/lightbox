@@ -595,7 +595,20 @@ function Drawn(props: FrameProps) {
           </div>
         ) : null}
       </div>
-      {phase.kind === "failed" ? <pre className="lb-error">{phase.message}</pre> : null}
+      {phase.kind === "failed" ? <FailNote message={phase.message} /> : null}
     </>
+  )
+}
+
+/** A failed draw as one short line; click it for the whole message. */
+export function FailNote({ message }: { message: string }) {
+  const [open, setOpen] = useState(false)
+  const line = message.replace(/^Error:\s*/, "").split("\n")[0]
+  const more = message.trim() !== line.trim() && message.trim() !== `Error: ${line}`.trim()
+  return (
+    <button type="button" className="lb-fail-note" data-open={open || undefined} title={open ? "Show less" : message} onClick={() => setOpen((was) => !was)}>
+      <i className="lb-dot" data-tone="bad" />
+      <span>{open && more ? message : line}</span>
+    </button>
   )
 }
