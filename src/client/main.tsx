@@ -123,6 +123,11 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
   }, [workspace])
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
+        event.preventDefault()
+        act({ kind: "toggle-panel" })
+        return
+      }
       if (event.metaKey || event.ctrlKey || event.altKey || typing()) return
       const panel = event.key === "[" ? "toggle-left" : event.key === "]" ? "toggle-panel" : event.key === "\\" ? "toggle-both" : undefined
       if (!panel) return

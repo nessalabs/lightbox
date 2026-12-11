@@ -265,7 +265,7 @@ export function Live({
                   {tab === "checks" && result ? <span className="lb-count">{result.checks.length}</span> : null}
                 </button>
               ))}
-              <button type="button" className="lb-icon-button lb-panel-close" aria-expanded={workspace.panel} aria-label={workspace.panel ? "Hide panel" : "Show panel"} title={workspace.panel ? "Hide panel (])" : "Show panel (])"} onClick={() => act({ kind: "toggle-panel" })}>
+              <button type="button" className="lb-icon-button lb-panel-close" aria-expanded={workspace.panel} aria-label={workspace.panel ? "Hide panel" : "Show panel"} title={workspace.panel ? "Hide panel (⌘J)" : "Show panel (⌘J)"} onClick={() => act({ kind: "toggle-panel" })}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                   <path d={workspace.panel ? "M4 6l4 4 4-4" : "M4 10l4-4 4 4"} />
                 </svg>
