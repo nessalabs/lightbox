@@ -4,6 +4,8 @@ import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
+import { describe, ranges } from "../src/fit.js"
+import { batches, parseWidths } from "../src/widths.js"
 
 const usage = `lightbox: every state and flow of a feature, for people and agents
 
@@ -11,6 +13,7 @@ Usage
   lightbox list     [--feature <f>]... [--tag <t>] [--components] [--json]
   lightbox shoot    [--feature <f>]... [--tag <t>] [--state <id>]... [--width 320,480]
                     [--theme dark,light] [--out .lightbox] [--each] [--layers] [--junit <file>]
+                    [--check] [--stress text,long,rows]
   lightbox coverage [--components] [--json] [--min <percent>]
 
   list      What there is: features, their states, flows, matrices, gaps and tags.
@@ -28,7 +31,15 @@ Options
   --feature   a feature's id or a part of its title; repeat for several
   --tag       only states with this tag, all on one sheet
   --state     a state id; repeat for several
-  --width     widths in px, comma separated (default: each state's own)
+  --width     widths in px, comma separated (default: each state's own); a range like
+              200..1600/10 (every 10 px), and "breakpoints" for each of the app's media
+              query breakpoints and the pixel before it
+  --check     check how each frame fits at every width: content drawn over other content,
+              text squeezed or cut off, content wider than the frame. Prints each problem
+              once, over the run of widths it holds for, with the worst width's image
+  --stress    shoot each state again pushed past its usual data, and check it: text (fonts
+              half again as large), long (every label three times over), rows (each list
+              filled out to 60 rows); "all" for every one. Implies --check
   --theme     theme names, comma separated (default: the first theme)
   --url       a running gallery (e.g. http://localhost:5173/__lightbox/); default: start Vite here
   --config    the Vite config file (default: Vite's own lookup)
@@ -58,6 +69,8 @@ const { values: flags, positionals } = parseArgs({
     base: { type: "string", default: "/__lightbox/" },
     jobs: { type: "string", default: "4" },
     motion: { type: "boolean", default: false },
+    check: { type: "boolean", default: false },
+    stress: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 })
@@ -67,6 +80,15 @@ if (!Number.isInteger(jobCount) || jobCount < 1) {
   process.stderr.write(`--jobs must be a whole number of at least 1, not ${flags.jobs}\n`)
   process.exit(1)
 }
+
+const stressKinds = ["text", "long", "rows"]
+const stressed = flags.stress === undefined ? [] : flags.stress === "all" ? stressKinds : flags.stress.split(",").filter(Boolean)
+const unknownStress = stressed.filter((kind) => !stressKinds.includes(kind))
+if (unknownStress.length) {
+  process.stderr.write(`--stress takes ${stressKinds.join(", ")} or all, not ${unknownStress.join(", ")}\n`)
+  process.exit(1)
+}
+const checking = flags.check || stressed.length > 0
 
 const command = positionals[0]
 if (flags.help || !command || !["list", "shoot", "coverage"].includes(command)) {
@@ -117,8 +139,9 @@ async function readIndex(browser, url) {
     coverage: window.__lightbox.coverage(),
   }))
   const declared = command === "coverage" && flags.components ? await page.evaluate(() => window.__lightbox.components()) : []
+  const breakpoints = /breakpoints/.test(flags.width ?? "") ? await page.evaluate(() => window.__lightbox.breakpoints?.() ?? []) : []
   await page.close()
-  return { ...index, declared, errors: [...index.errors, ...errors] }
+  return { ...index, declared, breakpoints, errors: [...index.errors, ...errors] }
 }
 
 const unique = (components) => [...new Map(components.map((used) => [`${used.name} ${used.file}`, used])).values()]
@@ -139,6 +162,34 @@ function pick(states) {
   return states.filter(
     (state) => matchesFeature(state) && (!flags.tag || state.tags.includes(flags.tag)) && (!flags.state || flags.state.includes(state.id)),
   )
+}
+
+/** The widths asked for, or nothing for each state's own; a bad --width ends the run. */
+function widthsAsked(index) {
+  if (!flags.width) return undefined
+  const read = parseWidths(flags.width, index.breakpoints)
+  if (read.error) {
+    say(`--width ${read.error}`)
+    process.exit(1)
+  }
+  if (/breakpoints/.test(flags.width)) say(`  breakpoints: ${index.breakpoints.join(", ") || "none found in the app's CSS"}`)
+  return read.widths.length ? read.widths : undefined
+}
+
+/**
+ * Many widths split into runs: a whole page draws one width at a time, a
+ * sheet as many widths as fit one page side by side.
+ */
+function byWidths(sheets, widths) {
+  if (!widths) return sheets
+  return sheets.flatMap((sheet) => {
+    const runs = sheet.kind === "page" ? widths.map((width) => [width]) : batches(widths)
+    return runs.map((run) => ({
+      ...sheet,
+      widths: run,
+      name: runs.length > 1 ? `${sheet.name}@${run[0]}${run.length > 1 ? `-${run.at(-1)}` : ""}` : sheet.name,
+    }))
+  })
 }
 
 /**
@@ -240,7 +291,12 @@ async function drawSheet(browser, url, sheet, theme, widths) {
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
   const settled = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
   const crashes = await sheetCrashes(page)
-  return { page, frames: withMissing(sheet, settled, theme), ms: clock() - started, errors, crashes }
+  const fits = checking ? await page.evaluate((stress) => window.__lightbox.fit(stress ?? undefined), sheet.stress ?? null) : []
+  const frames = withMissing(sheet, settled, theme).map((frame) => {
+    const fit = fits.find((each) => each.id === frame.id && each.width === frame.width)
+    return fit ? { ...frame, fit: fit.findings } : frame
+  })
+  return { page, frames, ms: clock() - started, errors, crashes }
 }
 
 /**
@@ -256,7 +312,14 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   page.on("pageerror", (error) => errors.push(error.message))
   const shots = new Map()
   const stepLayers = new Map()
+  const stepFits = new Map()
+  const fitNow = async (step) => {
+    if (!checking) return
+    const [fit] = await page.evaluate((stress) => window.__lightbox.fit(stress ?? undefined), sheet.stress ?? null)
+    if (fit) stepFits.set(step, fit.findings)
+  }
   await page.exposeFunction("__lightboxShoot", async (step, layers) => {
+    await fitNow(step)
     const shot = await capture(page.locator("[data-lightbox-canvas]").first())
     if (shot) shots.set(step, shot)
     if (layers) stepLayers.set(step, layers)
@@ -279,6 +342,7 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   const crashes = await sheetCrashes(page)
   const canvases = page.locator("[data-lightbox-canvas]")
   if (found?.status.kind === "drawn" && last.entry.kind !== "flow" && (await canvases.count()) > 0) {
+    await fitNow(0)
     const shot = await capture(canvases.first())
     if (shot) shots.set(0, shot)
   }
@@ -297,6 +361,7 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
       checks: index === sheet.states.length - 1 ? (settled?.checks ?? []) : [],
       components: [],
       layers: stepLayers.get(state.step ?? 0) ?? (index === sheet.states.length - 1 ? settled?.layers : undefined),
+      fit: reached ? stepFits.get(state.step ?? 0) : undefined,
       shot: shots.get(state.step ?? 0),
     }
   })
@@ -337,11 +402,11 @@ async function drawEverything(browser, url, sheets, theme, widths, onDone) {
         while (heavyRunning >= heavyJobs) await new Promise((wake) => setTimeout(wake, 50))
         heavyRunning++
         try {
-          results.push(await onDone(sheet, await drawPageEntry(browser, url, sheet, theme, widths)))
+          results.push(await onDone(sheet, await drawPageEntry(browser, url, sheet, theme, sheet.widths ?? widths)))
         } finally {
           heavyRunning--
         }
-      } else results.push(await onDone(sheet, await drawSheet(browser, url, sheet, theme, widths)))
+      } else results.push(await onDone(sheet, await drawSheet(browser, url, sheet, theme, sheet.widths ?? widths)))
     }
   }
   await Promise.all(Array.from({ length: jobCount }, worker))
@@ -354,7 +419,7 @@ function printLayers(frame) {
 
 async function list(browser, server, index) {
   const states = pick(index.states)
-  const widths = flags.width?.split(",").map(Number).filter((n) => n > 0)
+  const widths = widthsAsked(index)
   let components = new Map()
   if (flags.components) {
     const sheets = sheetsFor(states).filter((sheet) => sheet.kind === "sheet")
@@ -393,7 +458,7 @@ async function list(browser, server, index) {
 
 async function shoot(browser, server, index, total) {
   const states = pick(index.states)
-  const widths = flags.width?.split(",").map(Number).filter((n) => n > 0)
+  const widths = widthsAsked(index)
   const themes = flags.theme?.split(",").filter(Boolean) ?? [undefined]
   await mkdir(resolve(flags.out), { recursive: true })
   say(`  ${server.reused ? "gallery" : "vite"} ready in ${seconds(server.ms + index.ms)}, ${states.length} frames`)
@@ -402,27 +467,31 @@ async function shoot(browser, server, index, total) {
   let shots = 0
   let layerIssues = 0
   const shootStarted = clock()
-  for (const theme of themes) {
-    const sheets = sheetsFor(states)
-    await drawEverything(browser, server.url, sheets, theme, widths, async (sheet, drawn) => {
-      const suffix = theme ? `.${theme}` : ""
-      const image = join(flags.out, `${sheet.name}${suffix}.png`)
-      const images = new Map()
-      if (sheet.kind === "page") {
-        await stripImage(browser, sheet, drawn.frames, image)
-        if (flags.each)
+  const samples = new Map()
+  for (const theme of themes)
+    for (const stress of [undefined, ...stressed]) {
+      // A flow's later steps press what earlier ones drew; stressing it in place would break the run, so flows are checked unstressed only.
+      const sheets = byWidths(sheetsFor(states), widths)
+        .filter((sheet) => !stress || sheet.kind !== "page" || sheet.states.at(-1).entry.kind !== "flow")
+        .map((sheet) => ({ ...sheet, stress }))
+      await drawEverything(browser, server.url, sheets, theme, widths, async (sheet, drawn) => {
+        const suffix = `${theme ? `.${theme}` : ""}${stress ? `.stress-${stress}` : ""}`
+        const wanted = (frame) => flags.each || frame.fit?.length > 0
+        const image = join(flags.out, `${sheet.name}${suffix}.png`)
+        const images = new Map()
+        if (sheet.kind === "page") {
+          await stripImage(browser, sheet, drawn.frames, image)
           for (const frame of drawn.frames) {
-            if (!frame.shot) continue
+            if (!frame.shot || !wanted(frame)) continue
             const file = join(flags.out, sheet.name, `${frame.id.split("--").at(-1)}@${frame.width}${suffix}.png`)
             await mkdir(join(flags.out, sheet.name), { recursive: true })
             await writeFile(file, frame.shot)
             images.set(`${frame.id}@${frame.width}`, file)
           }
-      } else {
-        await drawn.page.screenshot({ path: image, fullPage: true })
-        if (flags.each)
+        } else {
+          await drawn.page.screenshot({ path: image, fullPage: true })
           for (const frame of drawn.frames) {
-            if (frame.status.kind !== "drawn") continue
+            if (frame.status.kind !== "drawn" || !wanted(frame)) continue
             const file = join(flags.out, sheet.name, `${frame.id.split("--").at(-1)}@${frame.width}${suffix}.png`)
             await mkdir(join(flags.out, sheet.name), { recursive: true })
             const shot = await capture(drawn.page.locator(`[data-lightbox-frame="${frame.id}"][data-lightbox-width="${frame.width}"] [data-lightbox-canvas]`).first())
@@ -430,36 +499,52 @@ async function shoot(browser, server, index, total) {
             await writeFile(file, shot)
             images.set(`${frame.id}@${frame.width}`, file)
           }
-        await drawn.page.close()
-      }
-      const failed = drawn.frames.filter((frame) => frame.status.kind === "failed")
-      failedFrames += failed.length + drawn.crashes.length
-      shots += drawn.frames.length
-      layerIssues += drawn.frames.reduce((sum, frame) => sum + (frame.layers?.issues.length ?? 0), 0)
-      say(`  ${failed.length ? "✗" : "✓"} ${sheet.title}${theme ? ` (${theme})` : ""}  ${drawn.frames.length} frames  ${seconds(drawn.ms)}  → ${image}`)
-      for (const frame of failed) say(`      ${frame.id} @ ${frame.width}: ${frame.status.message}`)
-      for (const frame of drawn.frames) printLayers(frame)
-      for (const error of drawn.crashes) say(`      ${error}`)
-      for (const error of drawn.errors) say(`      page error (reported, does not fail): ${error}`)
-      results.push({
-        sheet: sheet.title,
-        theme: theme ?? null,
-        image,
-        ms: Math.round(drawn.ms),
-        states: sheet.states.map((state) => ({
-          id: state.id,
-          name: state.name,
-          feature: state.feature,
-          entry: state.entry,
-          step: state.step,
-          tags: state.tags,
-          frames: drawn.frames
-            .filter((frame) => frame.id === state.id)
-            .sort((a, b) => a.width - b.width)
-            .map(({ shot: _shot, ...frame }) => ({ ...frame, image: images.get(`${frame.id}@${frame.width}`) })),
-        })),
+          await drawn.page.close()
+        }
+        const failed = drawn.frames.filter((frame) => frame.status.kind === "failed")
+        failedFrames += failed.length + drawn.crashes.length
+        shots += drawn.frames.length
+        layerIssues += drawn.frames.reduce((sum, frame) => sum + (frame.layers?.issues.length ?? 0), 0)
+        say(`  ${failed.length ? "✗" : "✓"} ${sheet.title}${theme ? ` (${theme})` : ""}  ${drawn.frames.length} frames  ${seconds(drawn.ms)}  → ${image}`)
+        for (const frame of failed) say(`      ${frame.id} @ ${frame.width}: ${frame.status.message}`)
+        for (const frame of drawn.frames) printLayers(frame)
+        if (checking)
+          for (const frame of drawn.frames) {
+            if (frame.status.kind !== "drawn" || !frame.fit) continue
+            const key = `${frame.id}\u0000${theme ?? ""}\u0000${stress ?? ""}`
+            const list = samples.get(key) ?? []
+            list.push({ width: frame.width, findings: frame.fit, image: images.get(`${frame.id}@${frame.width}`) })
+            samples.set(key, list)
+          }
+        for (const error of drawn.crashes) say(`      ${error}`)
+        for (const error of drawn.errors) say(`      page error (reported, does not fail): ${error}`)
+        results.push({
+          sheet: sheet.title,
+          theme: theme ?? null,
+          stress: stress ?? null,
+          image,
+          ms: Math.round(drawn.ms),
+          states: sheet.states.map((state) => ({
+            id: state.id,
+            name: state.name,
+            feature: state.feature,
+            entry: state.entry,
+            step: state.step,
+            tags: state.tags,
+            frames: drawn.frames
+              .filter((frame) => frame.id === state.id)
+              .sort((a, b) => a.width - b.width)
+              .map(({ shot: _shot, ...frame }) => ({ ...frame, image: images.get(`${frame.id}@${frame.width}`) })),
+          })),
+        })
       })
-    })
+    }
+  const fit = checking ? foldFit(states, samples) : undefined
+  if (fit) {
+    const text = fitText(fit)
+    out(text)
+    await writeFile(join(flags.out, "fit.txt"), `${text}\n`)
+    say(`  wrote ${join(flags.out, "fit.txt")}`)
   }
   const report = {
     server: { url: server.url, reused: server.reused, readyMs: Math.round(server.ms + index.ms) },
@@ -469,6 +554,7 @@ async function shoot(browser, server, index, total) {
     failed: failedFrames,
     layerIssues: flags.layers ? layerIssues : undefined,
     sheets: results,
+    fit,
   }
   await writeFile(join(flags.out, "report.json"), `${JSON.stringify(report, null, 2)}\n`)
   say(`  wrote ${join(flags.out, "report.json")}`)
@@ -478,6 +564,49 @@ async function shoot(browser, server, index, total) {
   }
   say(`  done in ${seconds(clock() - total)}: ${shots} frames, ${failedFrames} failed${flags.layers ? `, ${layerIssues} layer issues` : ""}`)
   return failedFrames > 0 ? 1 : 0
+}
+
+/** Every state's findings over the widths it was checked at, as ranges, worst first. */
+function foldFit(states, samples) {
+  const byId = new Map(states.map((state) => [state.id, state]))
+  const found = []
+  for (const [key, list] of samples) {
+    const [id, theme, stress] = key.split("\u0000")
+    const state = byId.get(id)
+    const images = new Map(list.map((sample) => [sample.width, sample.image]))
+    found.push({
+      id,
+      title: state ? `${state.feature} / ${state.name}` : id,
+      theme: theme || null,
+      stress: stress || null,
+      widths: list.map((sample) => sample.width).sort((a, b) => a - b),
+      problems: ranges(list).map((range) => ({ ...range, said: describe(range), image: images.get(range.worst.width) })),
+    })
+  }
+  return found.sort((a, b) => a.title.localeCompare(b.title) || (a.stress ?? "").localeCompare(b.stress ?? "") || (a.theme ?? "").localeCompare(b.theme ?? ""))
+}
+
+/** The fit check as text an agent reads before opening any image: the worst problems per state, then where to look. */
+function fitText(fit, shown = 12) {
+  const span = (widths) => (widths.length === 1 ? `${widths[0]} px` : `${widths.length} widths, ${widths[0]} to ${widths.at(-1)} px`)
+  const bad = fit.filter((each) => each.problems.length)
+  const lines = [`Fit check: ${bad.length} of ${fit.length} checked states have problems`]
+  for (const each of bad) {
+    const how = [each.theme, each.stress && `stress: ${each.stress}`].filter(Boolean).join(", ")
+    lines.push("", `${each.title}${how ? ` (${how})` : ""}  [${span(each.widths)}]`)
+    for (const problem of each.problems.slice(0, shown)) lines.push(`  ${problem.kind.padEnd(8)} ${problem.said}`)
+    if (each.problems.length > shown) lines.push(`  and ${each.problems.length - shown} more in report.json`)
+    const images = [
+      ...new Map(
+        each.problems
+          .slice(0, shown)
+          .filter((problem) => problem.image)
+          .map((problem) => [problem.worst.width, problem.image]),
+      ).entries(),
+    ].sort((a, b) => a[0] - b[0])
+    for (const [width, image] of images) lines.push(`  image at ${width} px: ${image}`)
+  }
+  return lines.join("\n")
 }
 
 async function coverage(browser, server, index) {

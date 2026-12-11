@@ -11,6 +11,9 @@ import { hrefFor, readLocation, type Shown } from "./route"
 import { Sheet } from "./sheet"
 import { Sidebar, TopBar } from "./chrome"
 import { allSettled } from "./settled"
+import { readBreakpoints } from "./breakpoints"
+import type { Finding } from "../fit.js"
+import { applyStress, measureFit, type Stress } from "./fit-dom"
 import { restore, save, step, typing, type WorkspaceEvent } from "./workspace"
 import "./lightbox.css"
 
@@ -25,6 +28,25 @@ interface Registry {
   coverage: () => ReturnType<typeof coverage>
   /** Every component the app's source declares, read from the plugin's `components` globs. */
   components: () => Promise<Declared[]>
+  /** How every frame on the page fits, after stressing it when asked: one entry per drawn frame. */
+  fit: (stress?: Stress) => Promise<FrameFit[]>
+  /** The widths where the app's media queries change. */
+  breakpoints: () => number[]
+}
+
+interface FrameFit {
+  readonly id: string
+  readonly width: number
+  readonly findings: Finding[]
+}
+
+/** Measure every drawn frame on this page, stressing each first when asked; waits two frames so the stress is laid out. */
+async function fitAll(stress?: Stress): Promise<FrameFit[]> {
+  const frames = Array.from(document.querySelectorAll<HTMLElement>("[data-lightbox-frame][data-lightbox-width]"))
+  const canvases = frames.map((frame) => [frame, frame.querySelector("[data-lightbox-canvas]")] as const).filter(([, canvas]) => canvas)
+  if (stress) for (const [, canvas] of canvases) applyStress(canvas!, stress)
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  return canvases.map(([frame, canvas]) => ({ id: frame.dataset.lightboxFrame!, width: Number(frame.dataset.lightboxWidth), findings: measureFit(canvas!) }))
 }
 
 declare global {
@@ -76,6 +98,11 @@ export async function mount({ files, setup, sources = {} }: { files: Files; setu
     coverage: () => coverage(features, setup.inventory),
     components: () => (declared ??= componentInventory(sources)),
     settled: allSettled,
+    fit: (stress) => fitAll(stress),
+    breakpoints: () =>
+      readBreakpoints(document)
+        .filter((each) => each.kind === "media")
+        .map((each) => each.width),
   }
   adoptAppStyle()
   const root = document.getElementById("lightbox-root")!

@@ -221,8 +221,31 @@ async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeou
     if (performance.now() > deadline) throw new Error(`${frame.src} never showed ${ready ?? "anything"}`)
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
+  if (!ready) await quiet(document, alive)
   await (document.fonts?.ready ?? Promise.resolve())
   return document.body
+}
+
+/**
+ * Wait until a whole page stops changing for `still` ms: a page shows its
+ * loading shell first and its content once its data comes, after a step too,
+ * and a frame shot in between is empty. Waits at most `longest` ms; a page
+ * that never rests (a clock, a spinner) still draws.
+ */
+function quiet(page: Document, alive: () => boolean, still = 250, longest = 3000): Promise<void> {
+  const deadline = performance.now() + longest
+  return new Promise((done) => {
+    let timer = setTimeout(finish, still)
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(finish, performance.now() > deadline || !alive() ? 0 : still)
+    })
+    observer.observe(page, { subtree: true, childList: true, characterData: true, attributes: true })
+    function finish() {
+      observer.disconnect()
+      done()
+    }
+  })
 }
 
 /** The state with its feature's and the setup's wrappers, all inside the frame's error boundary, so a wrapper that throws fails only its frame. */
@@ -457,12 +480,14 @@ function Drawn(props: FrameProps) {
         await state.state.play?.(context)
         await frames(2)
         await motionDone(rootRef.current ?? element)
+        if (rootRef.current && rootRef.current.ownerDocument !== document) await quiet(rootRef.current.ownerDocument, mine)
         for (const [index, [name, step]] of (state.steps ?? []).entries()) {
           if (!mine() || isFinal(run.current.phase)) return
           arm(`step ${index + 1} (${name})`)
           await step(context)
           await frames(2)
           await motionDone(rootRef.current ?? element)
+          if (rootRef.current && rootRef.current.ownerDocument !== document) await quiet(rootRef.current.ownerDocument, mine)
           if (!mine() || isFinal(run.current.phase)) return
           if (index + 1 < (state.steps ?? []).length) hear({ kind: "stepped", step: index + 1 }, version)
           const stepped = window.__lightboxStepped

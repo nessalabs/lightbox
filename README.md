@@ -42,6 +42,19 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   animation speed (a chip shows while it is slowed; click it for normal).
   `←` `→` still step between a
   state's siblings; a failed draw still shows in the bar.
+- **Fit check** (`lightbox shoot --check`). Reads each frame as drawn and
+  reports, as text, what does not fit: content drawn over other content in
+  its own layer (a popover or badge over the page is not a problem), text
+  squeezed to nothing or cut off with no ellipsis, content running past what
+  clips it, and a frame that scrolls sideways. A problem repeated down a list
+  is one line ("in 8 places"), and a problem seen over many widths is one
+  line with the run of widths it holds for and the worst one, plus that
+  width's image. Pair it with many widths: `--width 200..1600/10` (every
+  10 px) or `--width breakpoints` (each of the app's media query breakpoints
+  and the pixel before it). `--stress text,long,rows` (or `all`) shoots each
+  state again with fonts half again as large, every label three times over,
+  and lists filled out to 60 rows, and checks those too. The text goes to
+  stdout and `fit.txt`; every finding is in `report.json`.
 - **Inspect** (`I`, or the arrow button in the live bar). Hover anything in
   a state to see its margin (orange), padding (green), content box (blue),
   size and the component that drew it; click to select it, then hover
@@ -245,6 +258,7 @@ export const inventory = {
 lightbox list     [--feature <f>]... [--tag <t>] [--components] [--json]
 lightbox shoot    [--feature <f>]... [--tag <t>] [--state <id>]... [--width 320,480]
                   [--theme dark,light] [--out .lightbox] [--each] [--layers] [--junit <file>]
+                  [--check] [--stress text,long,rows]
 lightbox coverage [--components] [--json] [--min <percent>]
 ```
 
