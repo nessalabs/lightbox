@@ -29,8 +29,10 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   size and the component that drew it; click to select it, then hover
   another to measure the space between them. `↑` and `↓` move the selection
   to the parent or first child, `Esc` clears it. **Isolate** (`O`, or the
-  card's button) hides everything but the selected element, in place, so
-  you see it alone with its real size, styles and data. While inspecting, the state
+  card's button) makes the selected element the one you work in: the rest
+  of the state hides, the view zooms to it, and Inspect, Layers and
+  Components only look inside it (with its real size, styles and data).
+  `Esc` or the "Inside …" chip in the live bar leaves it. While inspecting, the state
   only shows: clicks go to the tool, not the app.
 - **Components.** The app's own components a state renders, whole pages
   included, each with its file. Hover one to outline everywhere it is drawn;

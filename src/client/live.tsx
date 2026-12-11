@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
-import { Frame, componentBoxes, ownerOf, type Settled, type UsedComponent } from "./frame"
+import { Frame, componentBoxes, componentInstances, ownerOf, type Settled, type UsedComponent } from "./frame"
 import { gaps, grow, negate, px, type Rect, type Sides } from "./inspect"
 import { Menu, MenuItem, MenuLabel } from "./menu"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
@@ -92,7 +92,8 @@ export function Live({
   const [inspecting, setInspecting] = useState(false)
   const [hovered, setHovered] = useState<Element>()
   const [selected, setSelected] = useState<Element>()
-  const [isolated, setIsolated] = useState(false)
+  /** The element isolated: the state shows only it, and Inspect, Layers and Components only look inside it. */
+  const [scope, setScope] = useState<Element>()
   const [picked, setPicked] = useState<UsedComponent>()
   const [peeked, setPeeked] = useState<UsedComponent>()
   const same = (a?: UsedComponent, b?: UsedComponent) => !!a && !!b && a.name === b.name && a.file === b.file
@@ -103,7 +104,7 @@ export function Live({
     setPeeked(undefined)
     setHovered(undefined)
     setSelected(undefined)
-    setIsolated(false)
+    setScope(undefined)
   }, [state.id, round])
   const [copied, setCopied] = useState(false)
   const [filter, setFilter] = useState("")
@@ -116,16 +117,22 @@ export function Live({
     setInspecting((was) => !was)
     setHovered(undefined)
     setSelected(undefined)
-    setIsolated(false)
+    setScope(undefined)
   }
-  const isolatedRef = useRef(isolated)
-  isolatedRef.current = isolated
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  // Isolate the selection; again on the isolated element itself, show everything.
+  const isolate = () => {
+    const picked = selectedRef.current
+    if (picked && picked !== scopeRef.current) setScope(picked)
+    else setScope(undefined)
+  }
   // Isolating hides everything in the state but the selected element, in
   // place: it keeps its real size, styles and data, and the rest of the page
   // only stops painting (visibility), so nothing moves.
   useEffect(() => {
     const at = root.current
-    if (!isolated || !selected || !at || !selected.isConnected) return
+    if (!scope || !at || !scope.isConnected) return
     const page = at.ownerDocument
     if (!page.getElementById("lb-isolate-style")) {
       const style = page.createElement("style")
@@ -136,14 +143,23 @@ export function Live({
         "[data-lb-isolating] { background: transparent !important; }"
       page.head.append(style)
     }
-    const scope = page === document ? at : page.documentElement
-    scope.setAttribute("data-lb-isolating", "")
-    selected.setAttribute("data-lb-solo", "")
+    const holder = page === document ? at : page.documentElement
+    holder.setAttribute("data-lb-isolating", "")
+    scope.setAttribute("data-lb-solo", "")
+    // Zoom so it fills the stage (up to 200%), then bring it to the middle.
+    const box = scope.getBoundingClientRect()
+    const unscaled = page === document ? { width: box.width / scale, height: box.height / scale } : box
+    const fits = Math.min(room.width / Math.max(1, unscaled.width), room.height / Math.max(1, unscaled.height))
+    const level = [...zoomLevels].reverse().find((each) => each <= fits) ?? zoomLevels[0]
+    act({ kind: "zoom", zoom: level })
     return () => {
-      scope.removeAttribute("data-lb-isolating")
-      selected.removeAttribute("data-lb-solo")
+      holder.removeAttribute("data-lb-isolating")
+      scope.removeAttribute("data-lb-solo")
+      act({ kind: "zoom", zoom: "fit" })
     }
-  }, [isolated, selected])
+    // Only a new scope zooms; the zoom it sets must not undo it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope])
   const replay = () => {
     setLayers(undefined)
     setResult(undefined)
@@ -165,6 +181,22 @@ export function Live({
   const fitted = workspace.zoom === "fit" ? fitScale(content, room) : workspace.zoom
   // While the frame's edge is dragged the zoom holds still, so the edge stays under the pointer; fit catches up on release.
   const scale = held ?? fitted
+  // Keep the isolated element in the middle of the stage whenever it or the zoom changes.
+  useEffect(() => {
+    if (!scope) return
+    const frame = requestAnimationFrame(() => {
+      const shell = stage.current
+      if (!shell || !scope.isConnected) return
+      const page = scope.ownerDocument
+      const now = scope.getBoundingClientRect()
+      const outer = page === document ? { x: 0, y: 0 } : (page.defaultView?.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 })
+      const zoom = page === document ? 1 : scale
+      const middle = { x: outer.x + (now.x + now.width / 2) * zoom, y: outer.y + (now.y + now.height / 2) * zoom }
+      const view = shell.getBoundingClientRect()
+      shell.scrollBy({ left: middle.x - (view.x + view.width / 2), top: middle.y - (view.y + view.height / 2) })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scope, scale])
   useEffect(() => {
     const element = stage.current
     if (!element) return
@@ -196,11 +228,12 @@ export function Live({
         event.preventDefault()
         const at = selectedRef.current
         const next = event.key === "ArrowUp" ? at.parentElement : at.firstElementChild
-        if (next && root.current?.contains(next)) setSelected(next)
+        const within = scopeRef.current ?? root.current
+        if (next && within?.contains(next)) setSelected(next)
       } else if ((event.key === "o" || event.key === "O") && inspectingRef.current && selectedRef.current) {
-        setIsolated((was) => !was)
+        isolate()
       } else if (event.key === "Escape" && inspectingRef.current) {
-        if (isolatedRef.current) setIsolated(false)
+        if (scopeRef.current) setScope(undefined)
         else if (selectedRef.current) setSelected(undefined)
         else toggleInspect()
       }
@@ -225,13 +258,19 @@ export function Live({
     return () => cancelAnimationFrame(frame)
   }, [speed, round])
   const reading = useRef(0)
-  useEffect(() => () => void (reading.current = -1), [])
+  // Set again on mount: a strict-mode remount runs the cleanup once first.
+  useEffect(() => {
+    reading.current = 0
+    return () => void (reading.current = -1)
+  }, [])
   const read = () => {
-    const at = root.current
+    const at = (scopeRef.current as HTMLElement | undefined) ?? root.current
     if (!at || reading.current < 0) return
     const ticket = ++reading.current
     void readLayers(at, setup.layers).then((read) => {
-      if (reading.current === ticket && root.current === at) setLayers(read)
+      if (reading.current !== ticket || ((scopeRef.current as HTMLElement | undefined) ?? root.current) !== at) return
+      const own = at === root.current ? undefined : (ownerOf(at)?.name ?? `<${at.tagName.toLowerCase()}>`)
+      setLayers(own ? { ...read, layers: read.layers.map((layer, index) => (index === 0 ? { ...layer, name: own } : layer)) } : read)
     })
   }
   const link = `${location.origin}${location.pathname}?state=${state.id}&theme=${theme}`
@@ -241,12 +280,33 @@ export function Live({
   // How many times each component is drawn on screen. Counted when the
   // Components tab shows, and again a moment later and whenever the pointer
   // comes back to the list, since a page can keep laying out after it settles.
+  // In a scope, only what is drawn inside it counts, and components with nothing inside it are left out.
   const [drawnCounts, setDrawnCounts] = useState<Map<string, number>>()
+  const [insideScope, setInsideScope] = useState<Set<string>>()
   const recount = () => {
     const at = root.current
-    if (!result || !at || !at.isConnected) return setDrawnCounts(undefined)
-    setDrawnCounts(new Map(result.components.map((used) => [used.name + used.file, componentBoxes(at, used).length])))
+    if (!result || !at || !at.isConnected) {
+      setInsideScope(undefined)
+      return setDrawnCounts(undefined)
+    }
+    const within = scopeRef.current
+    setDrawnCounts(new Map(result.components.map((used) => [used.name + used.file, componentBoxes(at, used, within).length])))
+    setInsideScope(
+      within
+        ? new Set(
+            result.components
+              .filter((used) => componentInstances(at, used).some((elements) => elements.length > 0 && elements.every((element) => within.contains(element))))
+              .map((used) => used.name + used.file),
+          )
+        : undefined,
+    )
   }
+  useEffect(() => {
+    if (!result) return
+    read()
+    recount()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope])
   useEffect(() => {
     setDrawnCounts(undefined)
     if (!result || !workspace.panel || workspace.tab !== "components") return
@@ -258,6 +318,7 @@ export function Live({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, workspace.panel, workspace.tab])
+  const listed = result ? result.components.filter((used) => !insideScope || insideScope.has(used.name + used.file)) : []
   const countOf = (used: UsedComponent) => drawnCounts?.get(used.name + used.file)
   return (
     <div className="lb-live">
@@ -303,6 +364,14 @@ export function Live({
               </button>
             ))}
           </div>
+          {scope ? (
+            <button type="button" className="lb-scope-chip" title="Show everything again (Esc)" onClick={() => setScope(undefined)}>
+              Inside <b>{ownerOf(scope)?.name ?? `<${scope.tagName.toLowerCase()}>`}</b>
+              <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M2 2l6 6M8 2l-6 6" />
+              </svg>
+            </button>
+          ) : null}
           <button
             type="button"
             className="lb-icon-button lb-inspect-toggle"
@@ -365,17 +434,17 @@ export function Live({
                   setLayers(settled.layers)
                 }}
               />
-              {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={root.current} board={board.current} scale={scale} /> : null}
+              {lit !== undefined && layers ? <Outline layer={layers.layers[lit]} root={(scope as HTMLElement | undefined) ?? root.current} board={board.current} scale={scale} /> : null}
               {marked && lit === undefined ? <Marks used={marked} root={root.current} board={board.current} scale={scale} /> : null}
               {inspecting ? (
                 <Inspector
                   root={root.current}
                   board={board.current}
                   scale={scale}
-                  hovered={isolated ? undefined : hovered}
+                  hovered={hovered}
                   selected={selected}
-                  isolated={isolated}
-                  isolate={() => setIsolated((was) => !was)}
+                  scope={scope}
+                  isolate={isolate}
                   hover={setHovered}
                   select={(element, keep) => setSelected(keep ? (element ?? selected) : element && element === selected ? undefined : element)}
                 />
@@ -423,7 +492,7 @@ export function Live({
                   {tabNames[tab]}
                   {tab === "layers" && layers ? <span className="lb-count">{layers.layers.length}</span> : null}
                   {tab === "layers" && layers && layers.issues.length > 0 ? <i className="lb-dot" data-tone="bad" /> : null}
-                  {tab === "components" && result ? <span className="lb-count">{result.components.length}</span> : null}
+                  {tab === "components" && result ? <span className="lb-count">{listed.length}</span> : null}
                   {tab === "checks" && result ? <span className="lb-count">{result.checks.length}</span> : null}
                 </button>
               ))}
@@ -532,23 +601,23 @@ export function Live({
                     <input
                       className="lb-filter"
                       value={filter}
-                      placeholder={`Filter ${result.components.length} components`}
+                      placeholder={`Filter ${listed.length} components`}
                       aria-label="Filter components"
                       onChange={(event) => setFilter(event.target.value)}
                     />
                     {drawnCounts ? (
                       <div className="lb-pills" role="radiogroup" aria-label="Which components">
                         <button type="button" role="radio" className="lb-pill" aria-checked={onScreenOnly} aria-pressed={onScreenOnly} title="Only components that draw something visible" onClick={() => setOnScreenOnly(true)}>
-                          On screen {[...drawnCounts.values()].filter((count) => count > 0).length}
+                          On screen {listed.filter((used) => (countOf(used) ?? 0) > 0).length}
                         </button>
                         <button type="button" role="radio" className="lb-pill" aria-checked={!onScreenOnly} aria-pressed={!onScreenOnly} title="Every component in the tree, drawn or not" onClick={() => setOnScreenOnly(false)}>
-                          All {result.components.length}
+                          All {listed.length}
                         </button>
                       </div>
                     ) : null}
                   </div>
                   <ul className="lb-components" onPointerEnter={recount}>
-                    {result.components
+                    {listed
                       .filter((used) => !onScreenOnly || !drawnCounts || (countOf(used) ?? 0) > 0)
                       .filter((used) => !filter || `${used.name} ${used.file}`.toLowerCase().includes(filter.trim().toLowerCase()))
                       .map((used) => (
@@ -789,7 +858,7 @@ function Inspector({
   selected,
   hover,
   select,
-  isolated,
+  scope,
   isolate,
 }: {
   root: HTMLElement | null
@@ -800,7 +869,7 @@ function Inspector({
   hover: (element?: Element) => void
   /** `keep`: move the selection there even when it is the selected one (⌘-click), never clearing it. */
   select: (element: Element | undefined, keep: boolean) => void
-  isolated: boolean
+  scope?: Element
   isolate: () => void
 }) {
   const sheet = useRef<HTMLDivElement>(null)
@@ -818,7 +887,7 @@ function Inspector({
       sheet.current.style.pointerEvents = ""
       if (found && !root.contains(found)) found = null
     }
-    return found ?? undefined
+    return found && (!scope || scope.contains(found)) ? found : undefined
   }
   const counter = { transform: `scale(${1 / scale})` }
   const live = (element?: Element) => (element && element.isConnected && root && board ? element : undefined)
@@ -863,7 +932,6 @@ function Inspector({
         }}
         onPointerLeave={() => hover(undefined)}
         onClick={(event) => {
-          if (isolated) return
           select(under(event.clientX, event.clientY), event.metaKey || event.ctrlKey)
         }}
       />
@@ -911,11 +979,11 @@ function Inspector({
               <button
                 type="button"
                 className="lb-inspect-isolate"
-                aria-pressed={isolated}
+                aria-pressed={!!scope && shownSelected === scope}
                 onClick={isolate}
-                title={isolated ? "Show everything (O)" : "Show only this, where it is (O)"}
+                title={scope && shownSelected === scope ? "Show everything again (O or Esc)" : "Work inside this alone: Inspect, Layers and Components only look inside it (O)"}
               >
-                {isolated ? "Show all" : "Isolate"}
+                {scope && shownSelected === scope ? "Exit" : "Isolate"}
               </button>
             ) : null}
           </div>

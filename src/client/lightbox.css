@@ -899,12 +899,15 @@ html.lb-sheet-mode #lightbox-root {
   position: relative;
   flex: 1;
   min-width: 0;
+  /* Zoomed past the room, the stage scrolls instead of pushing the panel off. */
+  min-height: 0;
   display: flex;
 }
 
 .lb-stage {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   padding: 40px 40px 64px;
   overflow: auto;
@@ -1945,4 +1948,22 @@ html.lb-sheet-mode #lightbox-root {
   background: var(--lb-accent-soft);
   color: var(--lb-accent);
   border-color: transparent;
+}
+
+.lb-app .lb-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--lb-accent-soft);
+  color: var(--lb-accent);
+  font: 12px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.lb-scope-chip b {
+  font-weight: 600;
 }

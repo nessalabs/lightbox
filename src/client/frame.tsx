@@ -135,10 +135,11 @@ function treeOf(root: HTMLElement): { start: Fiber | null; registry?: Map<unknow
  * viewport: the union of the outermost elements it renders. An instance that
  * draws nothing visible is left out.
  */
-export function componentBoxes(root: HTMLElement, used: UsedComponent): DOMRect[] {
+/** Every place one component is drawn: for each, the outermost elements it puts on the page. */
+export function componentInstances(root: HTMLElement, used: UsedComponent): Element[][] {
   const { start, registry } = treeOf(root)
   const view = root.ownerDocument.defaultView
-  const boxes: DOMRect[] = []
+  const found: Element[][] = []
   const hosts = (fiber: Fiber | null, into: Element[]) => {
     for (let at = fiber; at; at = at.sibling) {
       if (view && at.stateNode instanceof view.Element) into.push(at.stateNode)
@@ -151,20 +152,32 @@ export function componentBoxes(root: HTMLElement, used: UsedComponent): DOMRect[
       if (own && own[0] === used.name && own[1] === used.file) {
         const elements: Element[] = []
         hosts(at.child, elements)
-        const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
-        if (rects.length > 0) {
-          const left = Math.min(...rects.map((rect) => rect.left))
-          const top = Math.min(...rects.map((rect) => rect.top))
-          const right = Math.max(...rects.map((rect) => rect.right))
-          const bottom = Math.max(...rects.map((rect) => rect.bottom))
-          boxes.push(new DOMRect(left, top, right - left, bottom - top))
-        }
+        found.push(elements)
       }
       walk(at.child)
     }
   }
   walk(start)
-  return boxes
+  return found
+}
+
+/** The box around one drawing's elements, or undefined when none of them takes up space. */
+export function boxAround(elements: readonly Element[]): DOMRect | undefined {
+  const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+  if (rects.length === 0) return undefined
+  const left = Math.min(...rects.map((rect) => rect.left))
+  const top = Math.min(...rects.map((rect) => rect.top))
+  const right = Math.max(...rects.map((rect) => rect.right))
+  const bottom = Math.max(...rects.map((rect) => rect.bottom))
+  return new DOMRect(left, top, right - left, bottom - top)
+}
+
+/** The box of every place one component draws something visible; `within`, only those inside that element. */
+export function componentBoxes(root: HTMLElement, used: UsedComponent, within?: Element): DOMRect[] {
+  return componentInstances(root, used)
+    .filter((elements) => !within || (elements.length > 0 && elements.every((element) => within.contains(element))))
+    .map(boxAround)
+    .filter((box): box is DOMRect => box !== undefined)
 }
 
 function walkComponents(start: Fiber | null, ignore: Setup["ignoreComponents"] = [], registry?: Map<unknown, [string, string]>): UsedComponent[] {
