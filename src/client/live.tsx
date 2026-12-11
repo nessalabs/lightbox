@@ -901,51 +901,58 @@ function Inspector({
         </div>
       ))}
       {card && cardOf && board?.closest(".lb-stage-wrap") ? createPortal(
-        <div className="lb-inspect-card">
-          <div className="lb-inspect-card-title">
-            {cardOf.owner ? <b>{cardOf.owner.name}</b> : null}
-            <span>{cardOf.tag}</span>
+        <div className="lb-inspect-card" title="Hover another to measure · ⌘-click to select it · ↑ ↓ parent or child · Esc clears">
+          <div className="lb-inspect-card-head">
+            <div className="lb-inspect-card-name" title={cardOf.owner?.file.replace(/^\//, "")}>
+              <b>{cardOf.owner?.name ?? `<${cardOf.tag}>`}</b>
+              {cardOf.owner ? <span>{cardOf.owner.file.split("/").pop()}</span> : null}
+            </div>
+            {shownSelected ? (
+              <button
+                type="button"
+                className="lb-inspect-isolate"
+                aria-pressed={isolated}
+                onClick={isolate}
+                title={isolated ? "Show everything (O)" : "Show only this, where it is (O)"}
+              >
+                {isolated ? "Show all" : "Isolate"}
+              </button>
+            ) : null}
           </div>
-          {cardOf.owner ? <div className="lb-muted">{cardOf.owner.file.replace(/^\//, "")}</div> : null}
           <dl>
             <dt>Size</dt>
             <dd>
               {px(card.box.width)} × {px(card.box.height)}
             </dd>
-            <dt>
-              <i className="lb-swatch" data-kind="margin" />
-              Margin
-            </dt>
-            <dd>{sidesText(cardOf.margin)}</dd>
-            <dt>
-              <i className="lb-swatch" data-kind="padding" />
-              Padding
-            </dt>
-            <dd>{sidesText(cardOf.padding)}</dd>
-            {cardOf.style.display.includes("flex") || cardOf.style.display.includes("grid") ? (
+            {sidesText(cardOf.margin) !== "0" ? (
+              <>
+                <dt>
+                  <i className="lb-swatch" data-kind="margin" />
+                  Margin
+                </dt>
+                <dd>{sidesText(cardOf.margin)}</dd>
+              </>
+            ) : null}
+            {sidesText(cardOf.padding) !== "0" ? (
+              <>
+                <dt>
+                  <i className="lb-swatch" data-kind="padding" />
+                  Padding
+                </dt>
+                <dd>{sidesText(cardOf.padding)}</dd>
+              </>
+            ) : null}
+            {(cardOf.style.display.includes("flex") || cardOf.style.display.includes("grid")) && cardOf.style.gap !== "normal" && parseFloat(cardOf.style.gap) > 0 ? (
               <>
                 <dt>Gap</dt>
-                <dd>{cardOf.style.gap === "normal" ? "0" : cardOf.style.gap}</dd>
+                <dd>{cardOf.style.gap.replace(/px/g, "")}</dd>
               </>
             ) : null}
             <dt>Font</dt>
             <dd>
-              {cardOf.style.fontSize} / {cardOf.style.fontWeight}
+              {cardOf.style.fontSize.replace("px", "")} · {cardOf.style.fontWeight}
             </dd>
           </dl>
-          {shownSelected ? (
-            <button type="button" className="lb-inspect-isolate" aria-pressed={isolated} onClick={isolate} title="Show only this element, where it is (O)">
-              {isolated ? "Show everything" : "Isolate"}
-              <kbd>O</kbd>
-            </button>
-          ) : null}
-          <p className="lb-muted lb-inspect-hint">
-            {isolated
-              ? "Only this element is shown. Esc or O shows the rest."
-              : shownSelected
-                ? "Hover another to measure, click or ⌘-click to select it. ↑ ↓ parent or child, Esc clears."
-                : "Click to select it."}
-          </p>
         </div>,
         board.closest(".lb-stage-wrap")!,
       ) : null}
