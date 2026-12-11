@@ -435,6 +435,51 @@ html.lb-sheet-mode #lightbox-root {
   white-space: nowrap;
 }
 
+.lb-state-link[data-inside] {
+  color: var(--lb-ink);
+  font-weight: 550;
+}
+
+.lb-entry-states {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 1px 0 4px 13px;
+  padding-left: 6px;
+  border-left: 1px solid var(--lb-line);
+}
+
+.lb-child-link {
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.lb-child-number {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lb-faint);
+}
+
+.lb-child-link[aria-current="page"] .lb-child-number {
+  color: var(--lb-accent);
+}
+
+.lb-child-dot {
+  width: 4px;
+  height: 4px;
+  margin: 0 5px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--lb-faint);
+}
+
+.lb-child-link[aria-current="page"] .lb-child-dot {
+  background: var(--lb-accent);
+}
+
 .lb-state-link[data-kind="todo"] {
   color: var(--lb-faint);
   cursor: default;

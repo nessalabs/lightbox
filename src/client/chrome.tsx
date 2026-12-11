@@ -246,20 +246,40 @@ export function Sidebar({
                   const inside =
                     openState !== undefined &&
                     (entry.kind === "state" ? entry.state.id === openState : entry.kind === "flow" ? entry.steps.some((step) => step.id === openState) : entry.kind === "matrix" ? entry.cells.some((cell) => cell.id === openState) : false)
+                  const children = entry.kind === "flow" ? entry.steps : entry.kind === "matrix" ? entry.cells : []
                   return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className="lb-state-link"
-                      data-kind={entry.kind}
-                      aria-current={inside ? "page" : undefined}
-                      disabled={!first}
-                      onClick={() => first && go({ route: { view: "state", state: first.id } })}
-                    >
-                      <EntryIcon kind={entry.kind} />
-                      <span>{entry.name}</span>
-                      {entryCount(entry) !== undefined ? <span className="lb-count">{entryCount(entry)}</span> : null}
-                    </button>
+                    <div key={entry.id} className="lb-entry">
+                      <button
+                        type="button"
+                        className="lb-state-link"
+                        data-kind={entry.kind}
+                        data-inside={(inside && children.length > 0) || undefined}
+                        aria-current={inside && children.length === 0 ? "page" : undefined}
+                        disabled={!first}
+                        onClick={() => first && go({ route: { view: "state", state: first.id } })}
+                      >
+                        <EntryIcon kind={entry.kind} />
+                        <span>{entry.name}</span>
+                        {entryCount(entry) !== undefined ? <span className="lb-count">{entryCount(entry)}</span> : null}
+                      </button>
+                      {children.length > 0 ? (
+                        <div className="lb-entry-states">
+                          {children.map((child, index) => (
+                            <button
+                              key={child.id}
+                              type="button"
+                              className="lb-state-link lb-child-link"
+                              aria-current={child.id === openState ? "page" : undefined}
+                              title={child.name}
+                              onClick={() => go({ route: { view: "state", state: child.id } })}
+                            >
+                              {entry.kind === "flow" ? <span className="lb-child-number">{index + 1}</span> : <i className="lb-child-dot" />}
+                              <span>{child.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                   )
                 })}
               </div>
