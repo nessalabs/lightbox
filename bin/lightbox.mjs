@@ -228,7 +228,7 @@ async function sheetCrashes(page) {
 }
 
 /** How long a sheet may take before its unsettled frames are reported failed: generous, but never forever. */
-const sheetDeadline = (sheet) => 60_000 + sheet.states.length * (sheet.kind === "page" ? 30_000 : 2_000)
+const sheetDeadline = (sheet) => 30_000 + Math.max(...sheet.states.map((state) => state.timeout ?? 30_000))
 
 async function drawSheet(browser, url, sheet, theme, widths) {
   const shownWidths = widths ?? [...new Set(sheet.states.flatMap((state) => state.widths))]

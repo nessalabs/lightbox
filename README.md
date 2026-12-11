@@ -103,7 +103,8 @@ export const Offline = todo("needs a gateway that drops")
 
 - `render` is called once per frame, so each frame builds its own fixture.
 - A frame fails when drawing, or a flow step, takes over 10 s (30 s for a
-  page); a heavy state or feature sets its own `timeout`.
+  page); a heavy state, or a whole feature (its flows and matrices included),
+  sets its own `timeout`.
 - `play` and every flow step get helpers that wait for what they act on:
   `find`, `has`, `gone`, `click`, `press` (a button, link, tab, menu item or
   option by its text or label), `hover`, `type`, `key("Mod+k")` (`Mod` is ⌘ on a Mac, Control elsewhere), `wait`, and
@@ -161,10 +162,11 @@ It reports:
   document.
 
 Elements that take no pointer (a grain, a glow) are decorative and never
-reported. A layer is measured where it shows: cut to the ancestors that clip
-it, and left out when it is transparent, hidden, or inert and hidden from
-assistive tech (a sidebar slid away). A see-through layer inside an opaque one
-is only checked against what sits on that opaque layer.
+reported. A layer is measured where it shows: cut to the ancestors on its
+containing-block chain that clip it (an absolute menu escapes an overflow box
+that is not positioned), and left out when it is transparent or hidden. Where
+a see-through layer sits inside an opaque one, what that opaque layer covers
+does not count as showing through.
 
 A frame is read where its motion lands: after `play` and each step, Lightbox
 waits for the transitions under it that end, and the CLI asks pages for reduced

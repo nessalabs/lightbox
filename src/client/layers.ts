@@ -71,6 +71,16 @@ const alpha = (color: string) => {
   return parts.length > 3 ? Number.parseFloat(parts[3]) : 1
 }
 
+function meet(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  return { x, y, width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x), height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y) }
+}
+
+function within(inner: Box, outer: Box): boolean {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+}
+
 function overlap(a: Box, b: Box): number {
   const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
   const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
@@ -157,18 +167,27 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     const style = styleOf(element)
     return style.position !== "static" && style.zIndex !== "auto" ? Number(style.zIndex) : undefined
   }
-  const setAside = (element: Element) => {
-    for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
-      if (styleOf(at).opacity === "0") return true
-      if (at.hasAttribute("inert") && at.closest('[aria-hidden="true"]')) return true
-    }
+  const transparent = (element: Element) => {
+    for (let at: Element | null = element; at && at !== root; at = at.parentElement) if (styleOf(at).opacity === "0") return true
     return false
   }
+  const holdsFixed = (style: CSSStyleDeclaration) =>
+    style.transform !== "none" || style.filter !== "none" || /paint|layout|strict|content/.test(style.contain)
+  /**
+   * Where an element shows: its box cut by the ancestors that clip it, up to
+   * the root and not the root itself. Only ancestors on its containing-block
+   * chain clip it: an absolute box escapes an overflow ancestor that is not
+   * positioned, and a fixed one escapes everything but a transformed or
+   * contained ancestor.
+   */
   const clipped = (element: Element): DOMRect => {
     let { left, top, right, bottom } = element.getBoundingClientRect()
-    for (let at = element.parentElement; at && at !== root.parentElement; at = at.parentElement) {
+    let position = styleOf(element).position
+    for (let at = element.parentElement; at && at !== root; at = at.parentElement) {
       const style = styleOf(at)
-      if (style.position === "fixed") break
+      if (position === "fixed" && !holdsFixed(style)) continue
+      if (position === "absolute" && style.position === "static" && !holdsFixed(style)) continue
+      position = style.position
       if (style.overflowX === "visible" && style.overflowY === "visible") continue
       const outer = at.getBoundingClientRect()
       if (style.overflowX !== "visible") {
@@ -185,7 +204,7 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
   const found: Found[] = []
   for (const [element, kind] of kinds) {
     const box = clipped(element)
-    if (box.width < 1 || box.height < 1 || styleOf(element).visibility === "hidden" || styleOf(element).display === "none" || setAside(element)) continue
+    if (box.width < 1 || box.height < 1 || styleOf(element).visibility === "hidden" || styleOf(element).display === "none" || transparent(element)) continue
     const order: number[] = []
     for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
       const z = zOf(at)
@@ -239,13 +258,14 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     if (layer.kind !== "fixed" && shown && over > 1)
       issues.push({ kind: "spills", layer: layer.name, said: `${layer.name} reaches ${Math.round(over)} px past the edge` })
     if (!layer.opaque && !layer.decorative && layer.kind !== "tooltip" && layer.kind !== "raised") {
-      const backing = layers.slice(1, i).findLast((below) => below.opaque && elements[below.index].contains(elements[i]))
+      const backings = layers.slice(1, i).filter((below) => below.opaque && elements[below.index].contains(elements[i]))
       const under = layers
-        .slice(backing ? backing.index + 1 : 1, i)
+        .slice(1, i)
         .find(
           (below) =>
             !below.decorative &&
             overlap(below.box, box) > 0 &&
+            !backings.some((backing) => backing.index > below.index && within(meet(below.box, box), backing.box)) &&
             !elements[i].contains(elements[below.index]) &&
             !elements[below.index].contains(elements[i]),
         )

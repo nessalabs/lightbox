@@ -67,7 +67,7 @@ const codeOf = (name: string) =>
       : (punctuation[name] ?? name)
 
 function keyEvent(key: string, mac: boolean) {
-  const parts = key.length > 1 && key.endsWith("+") ? [...key.slice(0, -2).split("+"), "+"] : key.split("+")
+  const parts = key === "+" ? ["+"] : key.endsWith("++") ? [...key.slice(0, -2).split("+"), "+"] : key.split("+")
   const name = parts.pop()!
   const held = new Set(parts.map((part) => part.toLowerCase()))
   const mod = held.has("mod")

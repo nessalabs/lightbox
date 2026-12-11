@@ -19,6 +19,8 @@ const results = new Map<Handle, Settled>()
 /** Closed handles: a run's late result for a mount that is gone is dropped, not kept. */
 const closed = new WeakSet<Handle>()
 let waiters: (() => void)[] = []
+/** When a frame last opened or settled: the deadline counts from here, so a long queue that moves is never cut. */
+let moved = performance.now()
 
 /**
  * Wakes the waiters once nothing is pending, checked after the current task's
@@ -36,6 +38,7 @@ function wake() {
 }
 
 export function open(handle: Handle) {
+  moved = performance.now()
   closed.delete(handle)
   if (!results.has(handle)) pending.add(handle)
 }
@@ -51,32 +54,37 @@ export function settle(handle: Handle, settled: Settled) {
   if (closed.has(handle)) return
   pending.delete(handle)
   results.set(handle, settled)
+  moved = performance.now()
   wake()
 }
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 /**
- * Every open frame's result once none is pending; a frame still pending at
- * `deadline` ms is reported failed. Whether every frame that should be here
+ * Every open frame's result once none is pending. When `deadline` ms pass
+ * with no frame opening or settling, the frames still pending are reported
+ * failed: each frame keeps its own deadline while it draws, so this only
+ * catches one that never starts. Whether every frame that should be here
  * mounted at all is the caller's to check against what it asked for.
  */
 export async function allSettled(deadline = 120_000): Promise<Settled[]> {
   await frame()
   await frame()
-  const start = performance.now()
+  moved = performance.now()
   await new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
+    const timer = setInterval(() => {
+      const still = performance.now() - moved
+      if (still < deadline) return
       for (const handle of [...pending])
         settle(handle, {
           ...handle,
-          status: { kind: "failed", ms: Math.round(performance.now() - start), message: `Never settled within ${deadline / 1000} s` },
+          status: { kind: "failed", ms: Math.round(still), message: `Never settled: nothing moved for ${deadline / 1000} s` },
           checks: [],
           components: [],
         })
-    }, deadline)
+    }, 1000)
     waiters.push(() => {
-      clearTimeout(timer)
+      clearInterval(timer)
       resolve()
     })
     wake()

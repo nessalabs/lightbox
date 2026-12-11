@@ -44,3 +44,18 @@ test("a frame still pending at the deadline is reported failed", async () => {
   assert.equal(all.find((one) => one.id === "d").status.kind, "failed")
   close(stuck)
 })
+
+test("the deadline counts from the last frame that moved, and fails only what is stuck", async () => {
+  const slow = { id: "slow", width: 1, theme: "t" }
+  const stuck = { id: "stuck", width: 1, theme: "t" }
+  open(slow)
+  open(stuck)
+  const done = allSettled(1500)
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  settle(slow, result(slow))
+  const all = await done
+  assert.equal(all.find((one) => one.id === "slow").status.kind, "drawn", "a frame that settled before the stall is kept")
+  assert.equal(all.find((one) => one.id === "stuck").status.kind, "failed")
+  close(slow)
+  close(stuck)
+})

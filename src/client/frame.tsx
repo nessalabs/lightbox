@@ -243,16 +243,18 @@ async function motionDone(root: HTMLElement): Promise<void> {
       const target = (animation.effect as KeyframeEffect | null)?.target
       return (
         animation.playState === "running" &&
-        target instanceof Node &&
+        target?.nodeType === 1 &&
         root.contains(target) &&
         Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)
       )
     })
   if (running.length === 0) return
+  let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     Promise.all(running.map((animation) => animation.finished.catch(() => undefined))),
-    new Promise((resolve) => setTimeout(resolve, 2000)),
+    new Promise((resolve) => (timer = setTimeout(resolve, 2000))),
   ])
+  clearTimeout(timer)
   await frames(1)
 }
 

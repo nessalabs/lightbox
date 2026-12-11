@@ -69,6 +69,8 @@ export interface Listed {
   readonly step?: number
   /** Whether the state draws a whole page in a frame: heavy, so the CLI shoots these one at a time. */
   readonly page: boolean
+  /** How long one of its frames may take to draw, in ms. */
+  readonly timeout: number
 }
 
 export const defaultWidths = [360, 560, 880] as const
@@ -226,6 +228,7 @@ export function listed(features: readonly Loaded[]): Listed[] {
       entry: entryOf(state),
       ...(state.part?.kind === "step" ? { step: state.part.index } : {}),
       page: state.page !== undefined,
+      timeout: state.state.timeout ?? feature.feature.timeout ?? (state.page ? 30_000 : 10_000),
     })),
   )
 }
@@ -288,6 +291,8 @@ export function coverage(features: readonly Loaded[], inventory: Inventory = {})
     for (const entry of entries) {
       kinds[slug(entry.name)] = entry.kind
       kinds[slug(entry.exportName)] = entry.kind
+      if (entry.kind === "matrix") for (const cell of entry.cells) kinds[slug(cell.name)] ??= "matrix"
+      if (entry.kind === "flow") for (const step of entry.steps) kinds[slug(step.name)] ??= "flow"
       if (entry.kind === "todo" && entry.note) {
         notes[slug(entry.name)] = entry.note
         notes[slug(entry.exportName)] = entry.note

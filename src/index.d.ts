@@ -42,7 +42,7 @@ export interface PlayContext {
   readonly hover: (target: Target) => Promise<void>
   /** Types into an input, textarea or editable element, as React hears typing. */
   readonly type: (target: Target, text: string) => Promise<void>
-  /** Presses a key on `target` or the focused element: "Enter", "Escape", "Mod+k", "Mod+Shift+,". `Mod` is ⌘ on a Mac and Control elsewhere. */
+  /** Presses a key on `target` or the focused element: "Enter", "Escape", "Mod+k", "Mod+Shift+,". `Mod` is ⌘ on a Mac and Control elsewhere. The event's key is the last part as written, so "Shift+," sends "," and not "<". */
   readonly key: (key: string, target?: Target) => Promise<void>
   /** Waits; prefer `find` or `gone`, which wait for what matters. */
   readonly wait: (ms: number) => Promise<void>
@@ -122,7 +122,7 @@ export interface Feature {
   readonly tags?: readonly string[]
   /** One line on what the feature is, shown under its title. */
   readonly about?: string
-  /** How long each of its frames may take to draw, in ms, unless a state says otherwise. */
+  /** How long each of its frames, flow steps and matrix cells included, may take to draw, in ms, unless a state says otherwise. */
   readonly timeout?: number
 }
 
