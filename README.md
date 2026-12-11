@@ -152,8 +152,9 @@ next one reads in the gallery; the CLI shoots each whole-page entry in a
 browser context of its own, so its images start clean.
 
 A page boots the whole app, tens of megabytes, so Lightbox keeps few alive:
-the gallery holds at most three at once (`?pages=N`), draws them only near the
-viewport and lets them go once scrolled far away, and draws a whole-page flow's
+the gallery holds at most eight at once (`?pages=N`), draws them only once on
+screen and lets them go soon after they scroll off, so the slots go to the
+pages you are looking at, and draws a whole-page flow's
 steps as thumbnails. The CLI shoots a whole-page flow from one run, step by
 step, so the page boots once, not once per step.
 
