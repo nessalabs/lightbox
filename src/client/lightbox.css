@@ -513,27 +513,62 @@ html.lb-sheet-mode #lightbox-root {
 
 .lb-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 28px 16px;
-  background: var(--lb-panel);
+  padding: 14px 28px;
+  background: color-mix(in srgb, var(--lb-panel) 86%, transparent);
   border-bottom: 1px solid var(--lb-line);
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  backdrop-filter: blur(12px);
 }
 
 .lb-head-words {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
+}
+
+.lb-head-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lb-head-title .lb-path {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lb-head-title .lb-path::after {
+  content: "/";
+  margin-left: 8px;
+  color: var(--lb-faint);
 }
 
 .lb-head h1 {
   margin: 0;
-  font-size: 20px;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  font-weight: 650;
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-head .lb-about {
+  font-size: 12px;
+  line-height: 1.45;
+  max-width: 90ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lb-path,
@@ -613,12 +648,11 @@ html.lb-sheet-mode #lightbox-root {
   gap: 10px;
 }
 
+/* Frames can be dragged anywhere on the page, so rows do not clip them; the page scrolls instead. */
 .lb-app .lb-row > :not(.lb-row-head) {
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 4px 4px 12px;
-  margin: -4px -4px -12px;
+  overflow: visible;
 }
+
 
 .lb-row-head {
   display: flex;
@@ -1966,4 +2000,72 @@ html.lb-sheet-mode #lightbox-root {
 
 .lb-scope-chip b {
   font-weight: 600;
+}
+
+/* Frames on a feature page: dragged by the caption, opened from the button on hover. */
+.lb-movable {
+  position: relative;
+  flex: none;
+}
+
+.lb-movable[data-moved] {
+  z-index: 1;
+}
+
+.lb-movable[data-moving] {
+  z-index: 3;
+  will-change: translate;
+}
+
+.lb-movable[data-moving] .lb-canvas-row {
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.lb-movable .lb-frame-caption {
+  cursor: grab;
+  user-select: none;
+}
+
+:root[data-lightbox-dragging="move"],
+:root[data-lightbox-dragging="move"] * {
+  cursor: grabbing !important;
+}
+
+.lb-movable-actions {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.lb-movable:hover .lb-movable-actions,
+.lb-movable:focus-within .lb-movable-actions {
+  opacity: 1;
+}
+
+:root[data-lightbox-dragging] .lb-movable-actions {
+  opacity: 0;
+}
+
+.lb-app .lb-movable-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--lb-line);
+  border-radius: 6px;
+  background: var(--lb-panel);
+  color: var(--lb-ink-soft);
+  font: 500 11px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.lb-app .lb-movable-actions .lb-movable-open {
+  border-color: transparent;
+  background: var(--lb-accent);
+  color: #fff;
 }

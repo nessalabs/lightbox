@@ -24,6 +24,12 @@ UI, addon bundle or builder, and nothing of it reaches a production build.
   `[`) hides and shows the sidebar; the bottom panel folds to its tabs (the
   chevron at its right end, ⌘J or `]`) and resizes from its top edge; `\` hides or shows both. The chrome follows the app's dark or light
   theme, and the panels and zoom are kept between visits.
+- **Feature pages.** Drag any frame by its caption to move it around the
+  page; where you leave it is kept in this browser (per feature or tag),
+  "Put back" returns one, "Reset layout" in the header returns them all.
+  Hover a frame and press **Open** (or double-click its caption) to open
+  it live. A drag moves only that frame, a frame at a time, and nothing
+  re-renders until you let go, so pages with many frames stay smooth.
 - **Inspect** (`I`, or the arrow button in the live bar). Hover anything in
   a state to see its margin (orange), padding (green), content box (blue),
   size and the component that drew it; click to select it, then hover

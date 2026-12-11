@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Setup } from "../index"
 import { EntryIcon } from "./chrome"
 import { Frame, type Settled } from "./frame"
+import { arrange, restore, save, type Arrangement, type ArrangeEvent, type Offset } from "./arrange"
 import { layerChange, type Layers } from "./layers"
 import type { Entry, Loaded, LoadedState } from "./model"
 import type { Shown } from "./route"
@@ -17,6 +18,105 @@ interface Shared {
   /** Frames draw near the viewport only: true in the gallery, false on a sheet the CLI captures. */
   readonly lazy: boolean
   readonly note: (settled: Settled) => void
+  /** Where frames were dragged to, and how to move them; absent on a sheet the CLI captures. */
+  readonly arranged?: { readonly at: Arrangement; readonly act: (event: ArrangeEvent) => void }
+}
+
+/** A page's arrangement, kept in the browser under `name` between visits. */
+function useArrangement(name: string) {
+  const storage = `lightbox:arrange:${name}`
+  const [at, setAt] = useState<Arrangement>(() => restore(localStorage.getItem(storage)))
+  useEffect(() => setAt(restore(localStorage.getItem(storage))), [storage])
+  const act = (event: ArrangeEvent) =>
+    setAt((was) => {
+      const next = arrange(was, event)
+      if (next !== was) {
+        if (Object.keys(next).length === 0) localStorage.removeItem(storage)
+        else localStorage.setItem(storage, save(next))
+      }
+      return next
+    })
+  return { at, act }
+}
+
+const none: Offset = { x: 0, y: 0 }
+
+/**
+ * One frame you can drag by its caption and open with the button that shows
+ * on hover (or a double-click on the caption). The drag moves the element
+ * directly, a frame at a time; only where it ends goes to the arrangement.
+ */
+function Movable({ id, state, shared, children }: { id: string; state: LoadedState; shared: Shared; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const arranged = shared.arranged
+  const at = arranged?.at[id] ?? none
+  const open = () => shared.go({ route: { view: "state", state: state.id } })
+  if (!arranged) return <>{children}</>
+  const start = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as Element
+    if (event.button !== 0 || !target.closest(".lb-frame-caption") || target.closest("button, a")) return
+    const element = box.current
+    if (!element) return
+    event.preventDefault()
+    const from = { x: event.clientX, y: event.clientY }
+    let by = { x: 0, y: 0 }
+    let moving = false
+    let frame = 0
+    element.setPointerCapture(event.pointerId)
+    const move = (next: PointerEvent) => {
+      by = { x: next.clientX - from.x, y: next.clientY - from.y }
+      if (!moving) {
+        if (Math.hypot(by.x, by.y) < 4) return
+        moving = true
+        element.dataset.moving = ""
+        document.documentElement.dataset.lightboxDragging = "move"
+      }
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => (element.style.translate = `${at.x + by.x}px ${at.y + by.y}px`))
+    }
+    const end = () => {
+      element.removeEventListener("pointermove", move)
+      element.removeEventListener("pointerup", end)
+      element.removeEventListener("pointercancel", end)
+      element.removeEventListener("lostpointercapture", end)
+      cancelAnimationFrame(frame)
+      if (!moving) return
+      delete element.dataset.moving
+      delete document.documentElement.dataset.lightboxDragging
+      arranged.act({ kind: "moved", key: id, by })
+    }
+    element.addEventListener("pointermove", move)
+    element.addEventListener("pointerup", end)
+    element.addEventListener("pointercancel", end)
+    element.addEventListener("lostpointercapture", end)
+  }
+  return (
+    <div
+      ref={box}
+      className="lb-movable"
+      data-moved={at !== none || undefined}
+      style={at === none ? undefined : { translate: `${at.x}px ${at.y}px` }}
+      onPointerDown={start}
+      onDoubleClick={(event) => {
+        if ((event.target as Element).closest(".lb-frame-caption")) open()
+      }}
+    >
+      {children}
+      <div className="lb-movable-actions">
+        {at !== none ? (
+          <button type="button" title="Put it back in place" onClick={() => arranged.act({ kind: "put-back", key: id })}>
+            Put back
+          </button>
+        ) : null}
+        <button type="button" className="lb-movable-open" title="Open it live (or double-click its caption)" onClick={open}>
+          Open
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+            <path d="M3.5 1.5H8.5V6.5M8.5 1.5L1.5 8.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  )
 }
 
 const shownWidths = (state: LoadedState, widths?: readonly number[]) => {
@@ -45,29 +145,42 @@ function Head({
   about,
   file,
   tally,
+  arranged,
 }: {
   path?: string
   title: string
   about?: string
   file?: string
   tally: { drawn: number; failed: number }
+  arranged?: Shared["arranged"]
 }) {
+  const moved = arranged ? Object.keys(arranged.at).length : 0
   return (
     <div className="lb-head">
       <div className="lb-head-words">
-        {path ? <div className="lb-path">{path}</div> : null}
-        <h1>{title}</h1>
-        {about ? <p className="lb-about">{about}</p> : null}
-        {file ? <code className="lb-file">{file.replace(/^\//, "")}</code> : null}
+        <div className="lb-head-title">
+          {path ? <span className="lb-path">{path}</span> : null}
+          <h1 title={file?.replace(/^\//, "")}>{title}</h1>
+        </div>
+        {about ? (
+          <p className="lb-about" title={about}>
+            {about}
+          </p>
+        ) : null}
       </div>
-      {tally.failed > 0 ? (
-        <div className="lb-head-status">
+      <div className="lb-head-status">
+        {tally.failed > 0 ? (
           <span>
             <i className="lb-dot" data-tone="bad" />
             {tally.failed} failed
           </span>
-        </div>
-      ) : null}
+        ) : null}
+        {moved > 0 ? (
+          <button type="button" className="lb-link" title="Put every moved frame back in place" onClick={() => arranged?.act({ kind: "reset" })}>
+            Reset layout
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -91,7 +204,8 @@ export function Entries({
   go: Go
 }) {
   const { tally, note } = useTally()
-  const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note }
+  const arranged = useArrangement(`feature:${feature.id}`)
+  const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note, arranged }
   return (
     <>
       <Head
@@ -100,6 +214,7 @@ export function Entries({
         about={feature.feature.about}
         file={feature.file}
         tally={tally}
+        arranged={arranged}
       />
       <div className="lb-rows">
         {feature.entries.map((entry) => (
@@ -128,7 +243,8 @@ export function TagRows({
   go: Go
 }) {
   const { tally, note } = useTally()
-  const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note }
+  const arranged = useArrangement(`tag:${tag}`)
+  const shared: Shared = { setup, theme, widths, layers, go, lazy: true, note, arranged }
   const rows = features.flatMap((feature) =>
     feature.entries
       .filter((entry) => entry.kind !== "todo" && (entry.kind === "state" ? entry.state.tags : entry.tags).includes(tag))
@@ -136,7 +252,7 @@ export function TagRows({
   )
   return (
     <>
-      <Head path="Tag" title={`#${tag}`} tally={tally} />
+      <Head path="Tag" title={`#${tag}`} tally={tally} arranged={arranged} />
       <div className="lb-rows">
         {rows.map(({ feature, entry }) => (
           <EntryRow key={entry.id} entry={entry} feature={feature} shared={shared} from={feature.feature.title} />
@@ -222,8 +338,8 @@ function StateRow({ entry, feature, shared, from }: { entry: Extract<Entry, { ki
       <RowHead entry={entry} shared={shared} from={from} first={entry.state} />
       <div className="lb-frames">
         {shownWidths(entry.state, shared.widths).map((width) => (
+          <Movable key={width} id={`${entry.state.id}@${width}`} state={entry.state} shared={shared}>
           <Frame
-            key={width}
             state={entry.state}
             feature={feature.feature}
             setup={shared.setup}
@@ -241,6 +357,7 @@ function StateRow({ entry, feature, shared, from }: { entry: Extract<Entry, { ki
               shared.note(settled)
             }}
           />
+          </Movable>
         ))}
       </div>
     </section>
@@ -273,6 +390,7 @@ function FlowRow({ entry, feature, shared, from }: { entry: Extract<Entry, { kin
           const change = now && before ? layerChange(before.layers, now.layers) : undefined
           return (
             <li key={step.id} className="lb-step">
+              <Movable id={`${step.id}@${width}`} state={step} shared={shared}>
               <Frame
                 state={step}
                 feature={feature.feature}
@@ -305,6 +423,7 @@ function FlowRow({ entry, feature, shared, from }: { entry: Extract<Entry, { kin
                   shared.note(settled)
                 }}
               />
+              </Movable>
             </li>
           )
         })}
@@ -328,8 +447,8 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
           {entry.cells.map((cell) => {
             const part = cell.part?.kind === "cell" ? cell.part.values : {}
             return (
+              <Movable key={cell.id} id={`${cell.id}@${width}`} state={cell} shared={shared}>
               <Frame
-                key={cell.id}
                 state={cell}
                 feature={feature.feature}
                 setup={shared.setup}
@@ -341,6 +460,7 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
                 scale={cell.page && shared.lazy ? 0.4 : undefined}
                 onSettled={shared.note}
               />
+              </Movable>
             )
           })}
         </div>
@@ -361,8 +481,8 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
                 {down.map((axis) => `${axis.name}: ${part[axis.name]}`).join(" · ")}
               </span>
             ) : null,
+            <Movable key={cell.id} id={`${cell.id}@${width}`} state={cell} shared={shared}>
             <Frame
-              key={cell.id}
               state={cell}
               feature={feature.feature}
               setup={shared.setup}
@@ -373,7 +493,8 @@ function MatrixRow({ entry, feature, shared, from }: { entry: Extract<Entry, { k
               caption={null}
               scale={cell.page && shared.lazy ? 0.4 : undefined}
               onSettled={shared.note}
-            />,
+            />
+            </Movable>,
           ]
         })}
       </div>
