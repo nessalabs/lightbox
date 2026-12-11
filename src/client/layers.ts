@@ -103,7 +103,7 @@ function fills(style: CSSStyleDeclaration): boolean {
 }
 
 /** An element, or something inside it no more than three levels down, paints over at least 90% of its box. */
-function opaque(element: Element, box: DOMRect, styleOf: (element: Element) => CSSStyleDeclaration): boolean {
+function opaque(element: Element, box: DOMRectReadOnly, styleOf: (element: Element) => CSSStyleDeclaration): boolean {
   const area = box.width * box.height
   if (area === 0) return true
   let level: Element[] = [element]
@@ -135,7 +135,42 @@ function nameOf(element: Element, kind: LayerKind, rules: LayerRules): string {
 }
 
 /** Reads the layers under `root`. Every element's style is read once; nothing is written. */
-export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
+/**
+ * Where each element shows, as the browser clips it: an IntersectionObserver
+ * rooted at `root` with a margin so wide that the root itself cuts nothing,
+ * so each rectangle is the element's box cut by every ancestor that really
+ * clips it (containing blocks, transforms and containment included), and
+ * nothing else. An element clipped away entirely comes back empty. When the
+ * browser does not answer in time (a page frame far out of view is not laid
+ * out), an element's own box stands in.
+ */
+function shownBoxes(root: HTMLElement, elements: readonly Element[]): Promise<Map<Element, DOMRectReadOnly>> {
+  const shown = new Map<Element, DOMRectReadOnly>()
+  if (elements.length === 0) return Promise.resolve(shown)
+  const document = root.ownerDocument
+  const view = document.defaultView ?? window
+  const whole = root === document.body || root === document.documentElement
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = () => {
+      clearTimeout(timer)
+      observer.disconnect()
+      for (const element of elements) if (!shown.has(element)) shown.set(element, element.getBoundingClientRect())
+      resolve(shown)
+    }
+    const observer = new view.IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) shown.set(entry.target, entry.isIntersecting ? entry.intersectionRect : new DOMRect(0, 0, 0, 0))
+        if (shown.size >= elements.length) finish()
+      },
+      { root: whole ? document : root, rootMargin: "100000px" },
+    )
+    for (const element of elements) observer.observe(element)
+    timer = setTimeout(finish, 1000)
+  })
+}
+
+export async function readLayers(root: HTMLElement, rules: LayerRules = {}): Promise<Layers> {
   const started = performance.now()
   const view = root.ownerDocument.defaultView ?? window
   const styles = new Map<Element, CSSStyleDeclaration>()
@@ -177,48 +212,12 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     for (let at: Element | null = element; at && at !== root; at = at.parentElement) if (styleOf(at).opacity === "0") return true
     return false
   }
-  const holdsFixed = (style: CSSStyleDeclaration) =>
-    style.transform !== "none" ||
-    (style.translate || "none") !== "none" ||
-    (style.rotate || "none") !== "none" ||
-    (style.scale || "none") !== "none" ||
-    style.perspective !== "none" ||
-    style.filter !== "none" ||
-    (style.backdropFilter || "none") !== "none" ||
-    /transform|translate|rotate|scale|perspective|filter/.test(style.willChange) ||
-    /paint|layout|strict|content/.test(style.contain) ||
-    /size/.test(style.containerType || "") ||
-    style.contentVisibility === "auto"
-  /**
-   * Where an element shows: its box cut by the ancestors that clip it, up to
-   * the root and not the root itself. Only ancestors on its containing-block
-   * chain clip it: an absolute box escapes an overflow ancestor that is not
-   * positioned, and a fixed one escapes everything but a transformed or
-   * contained ancestor.
-   */
-  const clipped = (element: Element): DOMRect => {
-    let { left, top, right, bottom } = element.getBoundingClientRect()
-    let position = styleOf(element).position
-    for (let at = element.parentElement; at && at !== root; at = at.parentElement) {
-      const style = styleOf(at)
-      if (position === "fixed" && !holdsFixed(style)) continue
-      if (position === "absolute" && style.position === "static" && !holdsFixed(style)) continue
-      position = style.position
-      if (style.overflowX === "visible" && style.overflowY === "visible") continue
-      const outer = at.getBoundingClientRect()
-      if (style.overflowX !== "visible") {
-        left = Math.max(left, outer.left)
-        right = Math.min(right, outer.right)
-      }
-      if (style.overflowY !== "visible") {
-        top = Math.max(top, outer.top)
-        bottom = Math.min(bottom, outer.bottom)
-      }
-    }
-    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
-  }
+  const listed = [...kinds.keys()].filter((element) => styleOf(element).display !== "none")
+  const boxes = await shownBoxes(root, listed)
+  const clipped = (element: Element) => boxes.get(element) ?? element.getBoundingClientRect()
   const found: Found[] = []
   for (const [element, kind] of kinds) {
+    if (!boxes.has(element)) continue
     const box = clipped(element)
     if (box.width < 1 || box.height < 1 || styleOf(element).visibility === "hidden" || styleOf(element).display === "none" || transparent(element)) continue
     const order: number[] = []
@@ -241,7 +240,7 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     return a.dom - b.dom
   }
   found.sort(compare)
-  const relative = (box: DOMRect): Box => ({
+  const relative = (box: DOMRectReadOnly): Box => ({
     x: Math.round(box.x - rootBox.x),
     y: Math.round(box.y - rootBox.y),
     width: Math.round(box.width),

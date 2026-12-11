@@ -46,7 +46,8 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
     return () => removeEventListener("keydown", key)
   }, [state.widths, family, at, go])
   const read = () => {
-    if (root.current) setLayers(readLayers(root.current, setup.layers))
+    const at = root.current
+    if (at) void readLayers(at, setup.layers).then((read) => root.current === at && setLayers(read))
   }
   const link = `${location.origin}${location.pathname}?state=${state.id}&theme=${theme}`
   const parentName = feature.feature.title.split("/").at(-1)

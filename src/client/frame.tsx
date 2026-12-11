@@ -277,6 +277,8 @@ function Drawn(props: FrameProps) {
   const begun = useRef(performance.now())
   const checks = useRef<Check[]>([])
   const rootRef = useRef<HTMLElement | null>(null)
+  /** The layers read once the run played, kept for its result. */
+  const readLayersRef = useRef<Layers | undefined>(undefined)
   /** A render error belongs to the mount, not to one run of the effect: a run started after it hears it too. */
   const renderError = useRef<string | null>(null)
   /** What this mount last reported, so a crash after it settled can still fail it. */
@@ -302,7 +304,7 @@ function Drawn(props: FrameProps) {
         status: after.phase,
         checks: checks.current,
         components: element ? componentsUnder(element, setup.ignoreComponents) : [],
-        layers: now.layers && root ? readLayers(root, setup.layers) : undefined,
+        layers: now.layers && root ? readLayersRef.current : undefined,
       }
       reported.current = settled
       settle(handle, settled)
@@ -363,11 +365,12 @@ function Drawn(props: FrameProps) {
           const stepped = window.__lightboxStepped
           if (stepped) {
             clearTimeout(timer)
-            await stepped(state.id, width, index, latest.current.layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
+            await stepped(state.id, width, index, latest.current.layers ? await readLayers(rootRef.current ?? element, setup.layers) : undefined)
             arm(`after step ${index + 1}`)
           }
         }
         await frames(2)
+        if (latest.current.layers && mine()) readLayersRef.current = await readLayers(rootRef.current ?? element, setup.layers)
         hear({ kind: "played", ms: elapsed() }, version)
       } catch (error) {
         hear({ kind: "error", ms: elapsed(), message: messageOf(error) }, version)

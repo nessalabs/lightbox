@@ -152,7 +152,8 @@ the page, then every surface painted over another. A layer is an element the
 app marks (`setup.layers.selector`, or `data-lightbox-layer="Name"`), a
 dialog, a popover, a floating menu, listbox or tooltip, a fixed overlay, or a
 large positioned element raised by z-index. Reading looks at every element's
-style once, a few milliseconds on a whole app window, and only when asked.
+style once and asks the browser for the layers' boxes, about 16 ms on a whole
+app window, and only when asked.
 
 It reports:
 
@@ -162,9 +163,11 @@ It reports:
   document.
 
 Elements that take no pointer (a grain, a glow) are decorative and never
-reported. A layer is measured where it shows: cut to the ancestors on its
-containing-block chain that clip it (an absolute menu escapes an overflow box
-that is not positioned), and left out when it is transparent or hidden. Where
+reported. A layer is measured where it shows, and the browser does the
+measuring: an IntersectionObserver gives each layer's box cut by whatever
+really clips it (containing blocks, transforms and containment included), so
+Lightbox does not rebuild CSS's clipping rules itself. A layer clipped away, or
+transparent or hidden, is left out. Where
 a see-through layer sits inside an opaque one, what that opaque layer covers
 does not count as showing through.
 
