@@ -60,6 +60,8 @@ export interface State {
   readonly tags?: readonly string[]
   /** Widths to draw this state at, overriding the feature's. */
   readonly widths?: readonly number[]
+  /** How long drawing, and each flow step, may take before the frame fails, in ms. Default 10000, or 30000 for a page. */
+  readonly timeout?: number
 }
 
 /** One step of a flow: what a person does to reach the next state. */
@@ -120,6 +122,8 @@ export interface Feature {
   readonly tags?: readonly string[]
   /** One line on what the feature is, shown under its title. */
   readonly about?: string
+  /** How long each of its frames may take to draw, in ms, unless a state says otherwise. */
+  readonly timeout?: number
 }
 
 /** A theme the gallery can switch to. `apply` must set the whole theme, undoing any other. */

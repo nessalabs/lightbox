@@ -102,6 +102,8 @@ export const Offline = todo("needs a gateway that drops")
 ```
 
 - `render` is called once per frame, so each frame builds its own fixture.
+- A frame fails when drawing, or a flow step, takes over 10 s (30 s for a
+  page); a heavy state or feature sets its own `timeout`.
 - `play` and every flow step get helpers that wait for what they act on:
   `find`, `has`, `gone`, `click`, `press` (a button, link, tab, menu item or
   option by its text or label), `hover`, `type`, `key("Mod+k")` (`Mod` is ⌘ on a Mac, Control elsewhere), `wait`, and

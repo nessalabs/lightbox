@@ -314,7 +314,7 @@ function Drawn(props: FrameProps) {
     const mine = () => run.current.version === version && !run.current.gone
     begun.current = performance.now()
     checks.current = []
-    const timeout = state.page ? 30_000 : 10_000
+    const timeout = state.state.timeout ?? feature.timeout ?? (state.page ? 30_000 : 10_000)
     let timer: ReturnType<typeof setTimeout> | undefined
     const arm = (what: string) => {
       clearTimeout(timer)
