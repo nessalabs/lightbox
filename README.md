@@ -167,7 +167,11 @@ reported. A layer is measured where it shows, and the browser does the
 measuring: an IntersectionObserver gives each layer's box cut by whatever
 really clips it (containing blocks, transforms and containment included), so
 Lightbox does not rebuild CSS's clipping rules itself. A layer clipped away, or
-transparent or hidden, is left out. Where
+transparent or hidden, is left out. A dialog or popover in the top layer is
+clipped only by the window, so its own box is used. A frame that fails still
+reports the layers it reached; one that times out does not. When the browser
+does not answer in time (a page far out of view), the reading says how many
+layers it measured unclipped. Where
 a see-through layer sits inside an opaque one, what that opaque layer covers
 does not count as showing through.
 

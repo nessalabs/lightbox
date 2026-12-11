@@ -327,6 +327,12 @@ function Drawn(props: FrameProps) {
     }
     arm("drawing")
     if (renderError.current) hear({ kind: "error", ms: elapsed(), message: renderError.current }, version)
+    const readFor = async (element: HTMLElement | null) => {
+      readLayersRef.current = undefined
+      if (!latest.current.layers || !element) return
+      const read = await readLayers(rootRef.current ?? element, setup.layers)
+      if (mine()) readLayersRef.current = read
+    }
     void (async () => {
       try {
         await document.fonts.ready
@@ -365,14 +371,18 @@ function Drawn(props: FrameProps) {
           const stepped = window.__lightboxStepped
           if (stepped) {
             clearTimeout(timer)
-            await stepped(state.id, width, index, latest.current.layers ? await readLayers(rootRef.current ?? element, setup.layers) : undefined)
+            const read = latest.current.layers ? await readLayers(rootRef.current ?? element, setup.layers) : undefined
+            if (!mine() || isFinal(run.current.phase)) return
+            await stepped(state.id, width, index, read)
             arm(`after step ${index + 1}`)
           }
         }
         await frames(2)
-        if (latest.current.layers && mine()) readLayersRef.current = await readLayers(rootRef.current ?? element, setup.layers)
+        await readFor(element)
+        if (!mine()) return
         hear({ kind: "played", ms: elapsed() }, version)
       } catch (error) {
+        if (mine() && !isFinal(run.current.phase)) await readFor(canvas.current).catch(() => undefined)
         hear({ kind: "error", ms: elapsed(), message: messageOf(error) }, version)
       } finally {
         clearTimeout(timer)

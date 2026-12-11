@@ -37,6 +37,8 @@ export interface Layers {
   readonly layers: readonly Layer[]
   readonly issues: readonly LayerIssue[]
   readonly ms: number
+  /** Layers the browser did not measure in time (a page far out of view), measured unclipped instead. */
+  readonly unmeasured?: number
 }
 
 export interface LayerRules {
@@ -134,7 +136,6 @@ function nameOf(element: Element, kind: LayerKind, rules: LayerRules): string {
     .join(" ")
 }
 
-/** Reads the layers under `root`. Every element's style is read once; nothing is written. */
 /**
  * Where each element shows, as the browser clips it: an IntersectionObserver
  * rooted at `root` with a margin so wide that the root itself cuts nothing,
@@ -144,9 +145,15 @@ function nameOf(element: Element, kind: LayerKind, rules: LayerRules): string {
  * browser does not answer in time (a page frame far out of view is not laid
  * out), an element's own box stands in.
  */
-function shownBoxes(root: HTMLElement, elements: readonly Element[]): Promise<Map<Element, DOMRectReadOnly>> {
+interface Shown {
+  readonly boxes: Map<Element, DOMRectReadOnly>
+  /** Elements the browser did not measure in time, given their own box. */
+  readonly unmeasured: number
+}
+
+function shownBoxes(root: HTMLElement, elements: readonly Element[]): Promise<Shown> {
   const shown = new Map<Element, DOMRectReadOnly>()
-  if (elements.length === 0) return Promise.resolve(shown)
+  if (elements.length === 0) return Promise.resolve({ boxes: shown, unmeasured: 0 })
   const document = root.ownerDocument
   const view = document.defaultView ?? window
   const whole = root === document.body || root === document.documentElement
@@ -155,8 +162,13 @@ function shownBoxes(root: HTMLElement, elements: readonly Element[]): Promise<Ma
     const finish = () => {
       clearTimeout(timer)
       observer.disconnect()
-      for (const element of elements) if (!shown.has(element)) shown.set(element, element.getBoundingClientRect())
-      resolve(shown)
+      let unmeasured = 0
+      for (const element of elements)
+        if (!shown.has(element)) {
+          unmeasured++
+          shown.set(element, element.getBoundingClientRect())
+        }
+      resolve({ boxes: shown, unmeasured })
     }
     const observer = new view.IntersectionObserver(
       (entries) => {
@@ -170,6 +182,7 @@ function shownBoxes(root: HTMLElement, elements: readonly Element[]): Promise<Ma
   })
 }
 
+/** Reads the layers under `root`. Every element's style is read once; nothing is written. */
 export async function readLayers(root: HTMLElement, rules: LayerRules = {}): Promise<Layers> {
   const started = performance.now()
   const view = root.ownerDocument.defaultView ?? window
@@ -179,8 +192,8 @@ export async function readLayers(root: HTMLElement, rules: LayerRules = {}): Pro
     if (!style) styles.set(element, (style = view.getComputedStyle(element)))
     return style
   }
-  const rootBox = root.getBoundingClientRect()
-  const rootArea = Math.max(1, rootBox.width * rootBox.height)
+  const firstBox = root.getBoundingClientRect()
+  const rootArea = Math.max(1, firstBox.width * firstBox.height)
   const all = [...root.querySelectorAll("*")]
   const position = new Map(all.map((element, index) => [element, index]))
   const kinds = new Map<Element, LayerKind>()
@@ -212,8 +225,11 @@ export async function readLayers(root: HTMLElement, rules: LayerRules = {}): Pro
     for (let at: Element | null = element; at && at !== root; at = at.parentElement) if (styleOf(at).opacity === "0") return true
     return false
   }
-  const listed = [...kinds.keys()].filter((element) => styleOf(element).display !== "none")
-  const boxes = await shownBoxes(root, listed)
+  const topLayer = (element: Element) => element.matches(":modal, :popover-open")
+  const listed = [...kinds.keys()].filter((element) => styleOf(element).display !== "none" && !topLayer(element))
+  const { boxes, unmeasured } = await shownBoxes(root, listed)
+  const rootBox = root.getBoundingClientRect()
+  for (const element of kinds.keys()) if (topLayer(element)) boxes.set(element, element.getBoundingClientRect())
   const clipped = (element: Element) => boxes.get(element) ?? element.getBoundingClientRect()
   const found: Found[] = []
   for (const [element, kind] of kinds) {
@@ -295,7 +311,7 @@ export async function readLayers(root: HTMLElement, rules: LayerRules = {}): Pro
         issues.push({ kind: "tie", layer: layer.name, said: `${layer.name} and ${layers[j].name} share z-index ${self.order.join(".")}; document order decides which is on top` })
     }
   }
-  return { layers, issues, ms: Math.round(performance.now() - started) }
+  return { layers, issues, ms: Math.round(performance.now() - started), ...(unmeasured ? { unmeasured } : {}) }
 }
 
 /** What changed between two readings, by layer name: what opened and what closed. */

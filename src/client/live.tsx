@@ -45,9 +45,15 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
   }, [state.widths, family, at, go])
+  const reading = useRef(0)
+  useEffect(() => () => void (reading.current = -1), [])
   const read = () => {
     const at = root.current
-    if (at) void readLayers(at, setup.layers).then((read) => root.current === at && setLayers(read))
+    if (!at || reading.current < 0) return
+    const ticket = ++reading.current
+    void readLayers(at, setup.layers).then((read) => {
+      if (reading.current === ticket && root.current === at) setLayers(read)
+    })
   }
   const link = `${location.origin}${location.pathname}?state=${state.id}&theme=${theme}`
   const parentName = feature.feature.title.split("/").at(-1)
