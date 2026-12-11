@@ -1041,6 +1041,9 @@ html.lb-sheet-mode #lightbox-root {
 .lb-app .lb-panel-tabs .lb-panel-close {
   align-self: center;
   margin-left: auto;
+  width: 28px;
+  height: 28px;
+  color: var(--lb-ink-soft);
 }
 
 .lb-panel-body {
