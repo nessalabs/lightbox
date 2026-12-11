@@ -38,39 +38,52 @@ interface Walked {
   readonly y: number
   readonly w: number
   readonly h: number
+  /** The part not hidden by a scrolling or clipping box around it; empty when none of it shows. */
+  readonly seen: Box
 }
+
+interface Box {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+const meet = (a: Box, b: Box): Box => {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) }
+}
+
+const clips = (style: CSSStyleDeclaration) => style.overflowX !== "visible" || style.overflowY !== "visible"
 
 /** Every element under the root that people can see, iframes included, in the root's px. */
 function walk(root: Element, visit: (walked: Walked, within: readonly Element[], layer: Element | undefined) => boolean) {
   const top = root.getBoundingClientRect()
   const scale = isHtml(root) && root.offsetWidth ? top.width / root.offsetWidth : 1
-  const go = (element: Element, dx: number, dy: number, within: Element[], layer: Element | undefined) => {
+  const go = (element: Element, dx: number, dy: number, within: Element[], layer: Element | undefined, room: Box | undefined) => {
     const view = element.ownerDocument.defaultView
     if (!view) return
     const style = view.getComputedStyle(element)
     if (style.display === "none" || element.getAttribute("aria-hidden") === "true" || element.hasAttribute("inert")) return
     const lifted = element !== root && (style.position === "absolute" || style.position === "fixed") ? element : layer
     const box = element.getBoundingClientRect()
-    const walked = {
-      element,
-      style,
-      x: (box.x + dx - top.x) / scale,
-      y: (box.y + dy - top.y) / scale,
-      w: box.width / scale,
-      h: box.height / scale,
-    }
+    const drawn = { x: (box.x + dx - top.x) / scale, y: (box.y + dy - top.y) / scale, w: box.width / scale, h: box.height / scale }
+    const shown = style.position === "fixed" ? undefined : room
+    const walked = { element, style, ...drawn, seen: shown ? meet(drawn, shown) : drawn }
+    const inner = element !== root && clips(style) ? walked.seen : shown
     const inside = style.visibility === "hidden" ? true : visit(walked, within, lifted)
     if (!inside) return
     if (element.tagName === "IFRAME") {
       const frame = element as HTMLIFrameElement
       const body = frame.contentDocument?.body
-      if (body) go(body, box.x + dx + frame.clientLeft, box.y + dy + frame.clientTop, [...within, element], lifted)
+      if (body) go(body, box.x + dx + frame.clientLeft, box.y + dy + frame.clientTop, [...within, element], lifted, walked.seen)
       return
     }
     if (element.namespaceURI === "http://www.w3.org/2000/svg") return
-    for (const child of element.children) go(child, dx, dy, [...within, element], lifted)
+    for (const child of element.children) go(child, dx, dy, [...within, element], lifted, inner)
   }
-  go(root, 0, 0, [], undefined)
+  go(root, 0, 0, [], undefined, undefined)
 }
 
 /** What may be wrong with how a frame fits, read once. */
@@ -80,14 +93,17 @@ export function measureFit(root: Element): Finding[] {
   const findings: Finding[] = []
   const clippers: { element: Element; x: number; y: number; w: number; h: number; label: string; ellipsis: boolean }[] = []
   const layers = new Map<Element, number>()
+  const scrollers = new Set<Element>()
   walk(root, (walked, within, layer) => {
     const { element, style } = walked
     const text = ownText(element)
     const content = text.length > 0 || replaced.has(element.tagName.toUpperCase())
+    if (style.overflowX === "auto" || style.overflowX === "scroll") scrollers.add(element)
     if ((style.overflowX === "hidden" || style.overflowX === "clip") && element !== root && element.tagName !== "IFRAME")
       clippers.push({ element, x: walked.x, y: walked.y, w: walked.w, h: walked.h, label: labelOf(element), ellipsis: style.textOverflow === "ellipsis" })
     if (!content || style.visibility === "hidden" || Number(style.opacity) === 0) return true
     if (walked.w <= 1 && walked.h <= 1) return true
+    const { seen } = walked
     const label = labelOf(element)
     const example = exampleOf(element, text)
     const named = example ? `${label} (“${example}”)` : label
@@ -98,10 +114,10 @@ export function measureFit(root: Element): Finding[] {
       id,
       label,
       text: example,
-      x: walked.x,
-      y: walked.y,
-      w: walked.w,
-      h: walked.h,
+      x: seen.x,
+      y: seen.y,
+      w: seen.w,
+      h: seen.h,
       within: within.map((each) => ids.get(each)).filter((each): each is number => each !== undefined),
       layer: layer ? layers.get(layer) : 0,
     })
@@ -116,6 +132,7 @@ export function measureFit(root: Element): Finding[] {
     }
     for (const clip of clippers) {
       if (clip.element === element || !within.includes(clip.element)) continue
+      if (within.slice(within.indexOf(clip.element) + 1).some((each) => scrollers.has(each))) continue
       const over = Math.max(clip.x - walked.x, walked.x + walked.w - (clip.x + clip.w))
       if (over > 2 && walked.w > 0 && walked.h > 0) {
         if (clip.w < 24)
