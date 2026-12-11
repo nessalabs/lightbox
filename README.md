@@ -198,6 +198,9 @@ Each frame's life is one reducer (`src/client/run.ts`): drawing, playing,
 then drawn or failed, exactly once. Every run of a frame is a new version, so
 a late result from a run that was replaced (React starting an effect twice, a
 redraw) is dropped. `test/run.test.mjs` checks every event sequence. A frame
-fails after 10 s (30 s for a page) rather than holding a run open.
-`window.__lightbox.settled()` resolves when every frame on the page has
-settled, which is what the CLI waits on before it captures.
+fails when drawing, or any one flow step, takes over 10 s (30 s on a page),
+rather than holding a run open. Each mount of a frame settles its own handle;
+`window.__lightbox.settled(deadline)` resolves once no open frame is pending,
+reporting any still pending at the deadline as failed, and the CLI checks the
+result against every state it asked for, so one that never drew fails too. A
+states file that fails to load fails the run.

@@ -1,18 +1,22 @@
 import type { Settled } from "./frame"
 
 /**
- * The one owner of "has every frame on this page settled": a frame registers
- * when it mounts and leaves when it unmounts; `noteSettled` moves it to done.
- * `allSettled` resolves once no registered frame is pending, or at its
- * deadline, when every frame still pending is reported failed. Nothing counts
- * frames ahead of time, so what is drawn and what is waited for cannot drift.
+ * The one owner of "has every frame on this page settled". Each mount of a
+ * frame at one width and theme is a handle of its own: the frame opens it,
+ * its run settles exactly that handle, and closing it removes only it. Two
+ * mounts of one state never share an entry, so neither can wipe the other's
+ * result. A handle can settle before it is opened (a render error is heard in
+ * the commit, before the frame's own effect), and then it is never pending.
  */
-type Key = string
-const pending = new Map<Key, { readonly id: string; readonly width: number; readonly theme: string; readonly since: number }>()
-const done = new Map<Key, Settled>()
-let waiters: (() => void)[] = []
+export interface Handle {
+  readonly id: string
+  readonly width: number
+  readonly theme: string
+}
 
-const keyOf = (id: string, width: number, theme: string) => `${id}@${width}@${theme}`
+const pending = new Set<Handle>()
+const results = new Map<Handle, Settled>()
+let waiters: (() => void)[] = []
 
 function wake() {
   if (pending.size > 0) return
@@ -21,47 +25,42 @@ function wake() {
   ready.forEach((each) => each())
 }
 
-/** A frame is on the page and owes a result. Returns its leaving. */
-export function register(id: string, width: number, theme: string): () => void {
-  const key = keyOf(id, width, theme)
-  // A frame can settle before its registration runs: a render error is
-  // heard in the commit, ahead of the parent's effect.
-  if (!done.has(key)) pending.set(key, { id, width, theme, since: performance.now() })
-  return () => {
-    pending.delete(key)
-    done.delete(key)
-    wake()
-  }
+export function open(handle: Handle) {
+  if (!results.has(handle)) pending.add(handle)
 }
 
-export function noteSettled(settled: Settled) {
-  const key = keyOf(settled.id, settled.width, settled.theme)
-  pending.delete(key)
-  done.set(key, settled)
+export function close(handle: Handle) {
+  pending.delete(handle)
+  results.delete(handle)
+  wake()
+}
+
+export function settle(handle: Handle, settled: Settled) {
+  pending.delete(handle)
+  results.set(handle, settled)
   wake()
 }
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
-/** Every frame's result once none is pending; a frame still pending at `deadline` ms is reported failed. */
+/**
+ * Every open frame's result once none is pending; a frame still pending at
+ * `deadline` ms is reported failed. Whether every frame that should be here
+ * mounted at all is the caller's to check against what it asked for.
+ */
 export async function allSettled(deadline = 120_000): Promise<Settled[]> {
   await frame()
   await frame()
   const start = performance.now()
   await new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
-      for (const [key, frame] of pending) {
-        pending.delete(key)
-        done.set(key, {
-          id: frame.id,
-          width: frame.width,
-          theme: frame.theme,
+      for (const handle of [...pending])
+        settle(handle, {
+          ...handle,
           status: { kind: "failed", ms: Math.round(performance.now() - start), message: `Never settled within ${deadline / 1000} s` },
           checks: [],
           components: [],
         })
-      }
-      wake()
     }, deadline)
     waiters.push(() => {
       clearTimeout(timer)
@@ -69,5 +68,5 @@ export async function allSettled(deadline = 120_000): Promise<Settled[]> {
     })
     wake()
   })
-  return [...done.values()]
+  return [...results.values()]
 }

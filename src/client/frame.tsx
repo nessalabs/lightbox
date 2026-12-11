@@ -1,11 +1,11 @@
-import { Component, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Feature, Setup } from "../index"
 import { interactions } from "./interact"
 import { readLayers, type Layers } from "./layers"
 import type { LoadedState } from "./model"
 import { isFinal, next, restart, settledBy, started, type Phase, type Run, type RunEvent } from "./run"
 import { pageSlot, useNear } from "./schedule"
-import { noteSettled, register } from "./settled"
+import { close, open, settle, type Handle } from "./settled"
 
 export interface Check {
   readonly said: string
@@ -185,7 +185,11 @@ export function Frame(props: FrameProps) {
       setSlot(null)
     }
   }, [wantsSlot])
-  useEffect(() => register(props.state.id, props.width, props.theme), [props.state.id, props.width, props.theme])
+  const handle = useMemo<Handle>(() => ({ id: props.state.id, width: props.width, theme: props.theme }), [props.state.id, props.width, props.theme])
+  useLayoutEffect(() => {
+    open(handle)
+    return () => close(handle)
+  }, [handle])
   const drawing = near && (props.state.page === undefined || slot !== null)
   const height = props.state.page?.height
   const scale = props.state.page && props.scale && props.scale < 1 ? props.scale : undefined
@@ -198,7 +202,7 @@ export function Frame(props: FrameProps) {
       data-lightbox-status={drawing ? undefined : "waiting"}
     >
       {drawing ? (
-        <Drawn {...props} scale={scale} />
+        <Drawn key={`${props.width}@${props.theme}`} {...props} scale={scale} handle={handle} />
       ) : (
         <>
           {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
@@ -211,7 +215,7 @@ export function Frame(props: FrameProps) {
   )
 }
 
-function Drawn(props: FrameProps) {
+function Drawn(props: FrameProps & { handle: Handle }) {
   const { state, feature, setup, width, theme, resizable, caption, scale } = props
   /** The run reads what it reports through this, so a prop that changed since mount (Layers turned on) is the one used. */
   const latest = useRef(props)
@@ -249,7 +253,7 @@ function Drawn(props: FrameProps) {
         components: element ? componentsUnder(element, setup.ignoreComponents) : [],
         layers: now.layers && root ? readLayers(root, setup.layers) : undefined,
       }
-      noteSettled(settled)
+      settle(props.handle, settled)
       now.onSettled?.(settled)
     }
   }
@@ -301,7 +305,11 @@ function Drawn(props: FrameProps) {
           if (!mine() || isFinal(run.current.phase)) return
           if (index + 1 < (state.steps ?? []).length) hear({ kind: "stepped", step: index + 1 }, version)
           const stepped = window.__lightboxStepped
-          if (stepped) await stepped(state.id, width, index, latest.current.layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
+          if (stepped) {
+            clearTimeout(timer)
+            await stepped(state.id, width, index, latest.current.layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
+            arm(`after step ${index + 1}`)
+          }
         }
         await frames(2)
         hear({ kind: "played", ms: elapsed() }, version)

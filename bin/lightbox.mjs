@@ -185,6 +185,26 @@ async function newPage(browser, width) {
   return page
 }
 
+/**
+ * What a sheet settled, plus a failure for every asked-for state that drew
+ * no frame at all: one that suspended forever, or a sheet that mounted
+ * nothing. "Nothing pending" is not "everything drawn".
+ */
+function withMissing(sheet, settled, theme) {
+  const drawnIds = new Set(settled.map((frame) => frame.id))
+  const missing = sheet.states
+    .filter((state) => !drawnIds.has(state.id))
+    .map((state) => ({
+      id: state.id,
+      width: state.widths[0],
+      theme: theme ?? null,
+      status: { kind: "failed", ms: 0, message: "Never drawn: the sheet mounted no frame for it" },
+      checks: [],
+      components: [],
+    }))
+  return [...settled, ...missing]
+}
+
 /** How long a sheet may take before its unsettled frames are reported failed: generous, but never forever. */
 const sheetDeadline = (sheet) => 60_000 + sheet.states.length * (sheet.kind === "page" ? 30_000 : 2_000)
 
@@ -196,9 +216,8 @@ async function drawSheet(browser, url, sheet, theme, widths) {
   const started = clock()
   await page.goto(sheetUrl(url, sheet.query, theme, widths))
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
-  const frames = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
-  errors.push(...(await page.evaluate(() => window.__lightbox.errors())))
-  return { page, frames, ms: clock() - started, errors }
+  const settled = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
+  return { page, frames: withMissing(sheet, settled, theme), ms: clock() - started, errors }
 }
 
 /**
@@ -225,8 +244,15 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   const started = clock()
   await page.goto(sheetUrl(url, { state: last.id, pages: "1" }, theme, [width]))
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
-  const [settled] = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
-  errors.push(...(await page.evaluate(() => window.__lightbox.errors())))
+  const [found] = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
+  const settled = found ?? {
+    id: last.id,
+    width,
+    theme,
+    status: { kind: "failed", ms: 0, message: "Never drawn: the sheet mounted no frame for it" },
+    checks: [],
+    components: [],
+  }
   if (!last.entry || last.entry.kind !== "flow") shots.set(0, await page.locator("[data-lightbox-canvas]").first().screenshot())
   const failed = settled?.status.kind === "failed" ? settled.status : undefined
   const firstMissing = sheet.states.findIndex((state) => !shots.has(state.step ?? 0))
@@ -374,7 +400,7 @@ async function shoot(browser, server, index, total) {
         await drawn.page.close()
       }
       const failed = drawn.frames.filter((frame) => frame.status.kind === "failed")
-      failedFrames += failed.length + (drawn.errors.length > 0 && failed.length === 0 ? 1 : 0)
+      failedFrames += failed.length
       shots += drawn.frames.length
       layerIssues += drawn.frames.reduce((sum, frame) => sum + (frame.layers?.issues.length ?? 0), 0)
       say(`  ${failed.length ? "✗" : "✓"} ${sheet.title}${theme ? ` (${theme})` : ""}  ${drawn.frames.length} frames  ${seconds(drawn.ms)}  → ${image}`)
@@ -479,9 +505,10 @@ async function run() {
     const index = await readIndex(browser, server.url)
     index.ms = clock() - ready
     for (const error of index.errors) say(`  ! ${error}`)
+    const loadFailed = index.errors.length > 0 ? 1 : 0
     if (command === "list") return await list(browser, server, index)
-    if (command === "coverage") return await coverage(browser, server, index)
-    return await shoot(browser, server, index, total)
+    if (command === "coverage") return Math.max(loadFailed, await coverage(browser, server, index))
+    return Math.max(loadFailed, await shoot(browser, server, index, total))
   } finally {
     await browser.close()
     await server.close()
