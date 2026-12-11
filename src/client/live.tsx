@@ -138,14 +138,22 @@ export function Live({
       const style = page.createElement("style")
       style.id = "lb-isolate-style"
       style.textContent =
-        "[data-lb-isolating] * { visibility: hidden !important; }" +
-        "[data-lb-isolating] [data-lb-solo], [data-lb-isolating] [data-lb-solo] * { visibility: visible !important; }" +
+        // Hide only the way down to the element and what branches off it; the
+        // element itself is made visible and its insides keep their own rules
+        // (a measuring copy the app hides stays hidden).
+        "[data-lb-isolating] [data-lb-path], [data-lb-path] > :not([data-lb-path], [data-lb-solo]) { visibility: hidden !important; }" +
+        "[data-lb-isolating] [data-lb-solo] { visibility: visible !important; }" +
         "[data-lb-isolating] { background: transparent !important; }"
       page.head.append(style)
     }
     const holder = page === document ? at : page.documentElement
     holder.setAttribute("data-lb-isolating", "")
     scope.setAttribute("data-lb-solo", "")
+    const path: Element[] = []
+    for (let up = scope.parentElement; up && up !== holder; up = up.parentElement) path.push(up)
+    if (holder !== page.documentElement) path.push(holder)
+    else if (page.body) path.push(page.body)
+    for (const each of path) each.setAttribute("data-lb-path", "")
     // Zoom so it fills the stage (up to 200%), then bring it to the middle.
     const box = scope.getBoundingClientRect()
     const unscaled = page === document ? { width: box.width / scale, height: box.height / scale } : box
@@ -155,6 +163,7 @@ export function Live({
     return () => {
       holder.removeAttribute("data-lb-isolating")
       scope.removeAttribute("data-lb-solo")
+      for (const each of path) each.removeAttribute("data-lb-path")
       act({ kind: "zoom", zoom: "fit" })
     }
     // Only a new scope zooms; the zoom it sets must not undo it.
