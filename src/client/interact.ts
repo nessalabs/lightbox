@@ -45,7 +45,7 @@ function keyEvent(key: string) {
   const held = new Set(parts.map((part) => part.toLowerCase()))
   return {
     key: name,
-    code: name.length === 1 ? `Key${name.toUpperCase()}` : name,
+    code: /^[0-9]$/.test(name) ? `Digit${name}` : /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : name,
     metaKey: held.has("meta") || held.has("cmd"),
     ctrlKey: held.has("control") || held.has("ctrl"),
     altKey: held.has("alt") || held.has("option"),
@@ -129,7 +129,8 @@ export function interactions(
     await frame()
   }
   async function key(name: string, target?: Target) {
-    const element = target ? await find(target) : ((root().ownerDocument.activeElement as HTMLElement | null) ?? root())
+    const active = root().ownerDocument.activeElement as HTMLElement | null
+    const element = target ? await find(target) : active && root().contains(active) ? active : root()
     const win = view(element)
     element.dispatchEvent(new win.KeyboardEvent("keydown", keyEvent(name)))
     element.dispatchEvent(new win.KeyboardEvent("keyup", keyEvent(name)))

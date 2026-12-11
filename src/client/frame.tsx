@@ -5,6 +5,7 @@ import { readLayers, type Layers } from "./layers"
 import type { LoadedState } from "./model"
 import { isFinal, next, restart, settledBy, started, type Phase, type Run, type RunEvent } from "./run"
 import { pageSlot, useNear } from "./schedule"
+import { noteSettled, register } from "./settled"
 
 export interface Check {
   readonly said: string
@@ -130,6 +131,14 @@ async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeou
   return document.body
 }
 
+/** The state with its feature's and the setup's wrappers, all inside the frame's error boundary, so a wrapper that throws fails only its frame. */
+function Drawing({ state, feature, setup, theme, width }: { state: LoadedState; feature: Feature; setup: Setup; theme: string; width: number }) {
+  let drawn: ReactNode = state.state.render()
+  if (feature.wrap) drawn = feature.wrap(drawn)
+  if (setup.wrap && !state.page) drawn = setup.wrap(drawn, { theme, width })
+  return <>{drawn}</>
+}
+
 export interface FrameProps {
   state: LoadedState
   feature: Feature
@@ -176,6 +185,7 @@ export function Frame(props: FrameProps) {
       setSlot(null)
     }
   }, [wantsSlot])
+  useEffect(() => register(props.state.id, props.width, props.theme), [props.state.id, props.width, props.theme])
   const drawing = near && (props.state.page === undefined || slot !== null)
   const height = props.state.page?.height
   const scale = props.state.page && props.scale && props.scale < 1 ? props.scale : undefined
@@ -192,14 +202,20 @@ export function Frame(props: FrameProps) {
       ) : (
         <>
           {props.caption !== null ? <figcaption className="lb-frame-caption">{props.caption ?? `${props.width} px`}</figcaption> : null}
-          <div className="lb-canvas lb-canvas-waiting" style={{ width: props.width * (scale ?? 1), height: (height ?? 120) * (scale ?? 1) }} />
+          <div className="lb-canvas lb-canvas-waiting" style={{ width: props.width * (scale ?? 1), height: (height ?? 120) * (scale ?? 1) }}>
+            {near && props.state.page ? <span className="lb-waiting">Waiting for a page slot. Open it live to see it now.</span> : null}
+          </div>
         </>
       )}
     </figure>
   )
 }
 
-function Drawn({ state, feature, setup, width, theme, resizable, caption, layers, onSettled, onRoot, scale }: FrameProps) {
+function Drawn(props: FrameProps) {
+  const { state, feature, setup, width, theme, resizable, caption, scale } = props
+  /** The run reads what it reports through this, so a prop that changed since mount (Layers turned on) is the one used. */
+  const latest = useRef(props)
+  latest.current = props
   const canvas = useRef<HTMLDivElement>(null)
   const run = useRef<Run>(started)
   const [phase, setPhase] = useState<Phase>(started.phase)
@@ -208,6 +224,8 @@ function Drawn({ state, feature, setup, width, theme, resizable, caption, layers
   const begun = useRef(performance.now())
   const checks = useRef<Check[]>([])
   const rootRef = useRef<HTMLElement | null>(null)
+  /** A render error belongs to the mount, not to one run of the effect: a run started after it hears it too. */
+  const renderError = useRef<string | null>(null)
   const elapsed = () => Math.round(performance.now() - begun.current)
 
   type Heard = RunEvent extends infer Each ? (Each extends RunEvent ? Omit<Each, "version"> : never) : never
@@ -221,26 +239,35 @@ function Drawn({ state, feature, setup, width, theme, resizable, caption, layers
     if (settledBy(before, after) && isFinal(after.phase)) {
       const element = canvas.current
       const root = rootRef.current ?? element
-      onSettled?.({
+      const now = latest.current
+      const settled: Settled = {
         id: state.id,
         width,
         theme,
         status: after.phase,
         checks: checks.current,
         components: element ? componentsUnder(element, setup.ignoreComponents) : [],
-        layers: layers && root ? readLayers(root, setup.layers) : undefined,
-      })
+        layers: now.layers && root ? readLayers(root, setup.layers) : undefined,
+      }
+      noteSettled(settled)
+      now.onSettled?.(settled)
     }
   }
 
   useEffect(() => {
-    run.current = restart(run.current)
+    if (run.current.gone) run.current = restart(run.current)
     const version = run.current.version
     const mine = () => run.current.version === version && !run.current.gone
     begun.current = performance.now()
     checks.current = []
     const timeout = state.page ? 30_000 : 10_000
-    const timer = setTimeout(() => hear({ kind: "error", ms: elapsed(), message: `Timed out: not settled after ${timeout / 1000} s` }, version), timeout)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arm = (what: string) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => hear({ kind: "error", ms: elapsed(), message: `Timed out: ${what} took over ${timeout / 1000} s` }, version), timeout)
+    }
+    arm("drawing")
+    if (renderError.current) hear({ kind: "error", ms: elapsed(), message: renderError.current }, version)
     void (async () => {
       try {
         await document.fonts.ready
@@ -250,7 +277,7 @@ function Drawn({ state, feature, setup, width, theme, resizable, caption, layers
         const root = await pageRoot(element, setup, theme, timeout)
         if (!mine()) return
         rootRef.current = root
-        onRoot?.(root)
+        latest.current.onRoot?.(root)
         hear({ kind: "ready" }, version)
         if (!mine() || isFinal(run.current.phase)) return
         const context = interactions(
@@ -266,13 +293,15 @@ function Drawn({ state, feature, setup, width, theme, resizable, caption, layers
           () => rootRef.current ?? element,
         )
         await state.state.play?.(context)
-        for (const [index, [, step]] of (state.steps ?? []).entries()) {
+        for (const [index, [name, step]] of (state.steps ?? []).entries()) {
           if (!mine() || isFinal(run.current.phase)) return
+          arm(`step ${index + 1} (${name})`)
           await step(context)
           await frames(2)
+          if (!mine() || isFinal(run.current.phase)) return
           if (index + 1 < (state.steps ?? []).length) hear({ kind: "stepped", step: index + 1 }, version)
           const stepped = window.__lightboxStepped
-          if (stepped) await stepped(state.id, width, index, layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
+          if (stepped) await stepped(state.id, width, index, latest.current.layers ? readLayers(rootRef.current ?? element, setup.layers) : undefined)
         }
         await frames(2)
         hear({ kind: "played", ms: elapsed() }, version)
@@ -313,11 +342,16 @@ function Drawn({ state, feature, setup, width, theme, resizable, caption, layers
 
   useEffect(() => setLiveWidth(width), [width])
 
-  let drawn: ReactNode = (
-    <Boundary onError={(error) => hear({ kind: "error", ms: elapsed(), message: messageOf(error) })}>{state.state.render()}</Boundary>
+  const drawn = (
+    <Boundary
+      onError={(error) => {
+        renderError.current = messageOf(error)
+        hear({ kind: "error", ms: elapsed(), message: renderError.current })
+      }}
+    >
+      <Drawing state={state} feature={feature} setup={setup} theme={theme} width={width} />
+    </Boundary>
   )
-  if (feature.wrap) drawn = feature.wrap(drawn)
-  if (setup.wrap && !state.page) drawn = setup.wrap(drawn, { theme, width })
 
   return (
     <>

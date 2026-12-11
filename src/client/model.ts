@@ -93,6 +93,9 @@ export function spoken(exportName: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/** Widths once each, in order: two frames at one width would share one key. */
+const distinct = (widths: readonly number[]): readonly number[] => [...new Set(widths)]
+
 const marked = (value: unknown, kind: string): boolean =>
   typeof value === "object" && value !== null && (value as { lightbox?: unknown }).lightbox === kind
 
@@ -119,7 +122,7 @@ export function loadFile(file: string, exports: Record<string, unknown>, setup: 
   const feature = exports.default as Feature | undefined
   if (!feature || typeof feature.title !== "string") return new Error(`${file} has no default export with a title`)
   const id = slug(feature.title)
-  const widths = feature.widths ?? setup.widths ?? defaultWidths
+  const widths = distinct(feature.widths ?? setup.widths ?? defaultWidths)
   const featureTags = feature.tags ?? []
   const tagsOf = (own: readonly string[] | undefined) => [...new Set([...featureTags, ...(own ?? [])])]
   const entries: Entry[] = []
@@ -149,7 +152,7 @@ export function loadFile(file: string, exports: Record<string, unknown>, setup: 
         steps: flow.steps.slice(0, index + 1),
         page: pageOf(flow.start),
         tags,
-        widths: flow.widths ?? [Math.max(...widths)],
+        widths: flow.widths ? distinct(flow.widths) : [Math.max(...widths)],
         part: { kind: "step", entry: entryId, entryName: name, index, count: flow.steps.length },
       }))
       entries.push({ kind: "flow", id: entryId, name, exportName, tags, steps })
@@ -172,7 +175,7 @@ export function loadFile(file: string, exports: Record<string, unknown>, setup: 
           name: cellName,
           state: { render: () => matrix.render(cell), play: matrix.play },
           tags,
-          widths: matrix.widths ?? [Math.min(...widths)],
+          widths: matrix.widths ? distinct(matrix.widths) : [Math.min(...widths)],
           part: { kind: "cell", entry: entryId, entryName: name, values },
         }
       })
@@ -191,7 +194,7 @@ export function loadFile(file: string, exports: Record<string, unknown>, setup: 
         name: state.name ?? spoken(exportName),
         state,
         tags: tagsOf(state.tags),
-        widths: state.widths ?? widths,
+        widths: state.widths ? distinct(state.widths) : widths,
         page: pageOf(state.render),
       }
       entries.push({ kind: "state", id: entryId, name: loaded.name, exportName, state: loaded })

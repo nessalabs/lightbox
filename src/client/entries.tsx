@@ -5,7 +5,6 @@ import { Frame, type Settled } from "./frame"
 import { layerChange, type Layers } from "./layers"
 import type { Entry, Loaded, LoadedState } from "./model"
 import type { Shown } from "./route"
-import { noteSettled } from "./settled"
 
 type Go = (next: Partial<Shown>) => void
 
@@ -31,7 +30,6 @@ function useTally() {
   const begun = useRef(performance.now())
   const [last, setLast] = useState<number>()
   const note = (settled: Settled) => {
-    noteSettled(settled)
     const key = `${settled.id}@${settled.width}`
     if (seen.current.has(key)) return
     seen.current.add(key)
@@ -273,6 +271,12 @@ function StateRow({ entry, feature, shared, from }: { entry: Extract<Entry, { ki
 /** A flow as a strip: each step its own frame, numbered, with what opened and closed since the step before. */
 function FlowRow({ entry, feature, shared, from }: { entry: Extract<Entry, { kind: "flow" }>; feature: Loaded; shared: Shared; from?: string }) {
   const { byKey, keep } = useLayersBy()
+  if (entry.steps.length === 0)
+    return (
+      <section className="lb-row lb-row-todo">
+        <RowHead entry={entry} shared={shared} from={from} extra={<span className="lb-muted">No steps yet</span>} />
+      </section>
+    )
   const width = shownWidths(entry.steps[0], shared.widths)[0]
   return (
     <section className="lb-row lb-row-flow">

@@ -59,6 +59,12 @@ const { values: flags, positionals } = parseArgs({
   },
 })
 
+const jobCount = Number(flags.jobs)
+if (!Number.isInteger(jobCount) || jobCount < 1) {
+  process.stderr.write(`--jobs must be a whole number of at least 1, not ${flags.jobs}\n`)
+  process.exit(1)
+}
+
 const command = positionals[0]
 if (flags.help || !command || !["list", "shoot", "coverage"].includes(command)) {
   process.stdout.write(usage)
@@ -141,20 +147,19 @@ function sheetsFor(states) {
   const light = states.filter((state) => !state.page)
   const heavy = states.filter((state) => state.page)
   const sheets = []
-  if (flags.tag && light.length) sheets.push({ kind: "sheet", name: `tag-${slug(flags.tag)}`, title: `#${flags.tag}`, query: { tag: flags.tag, nopages: "" }, states: light })
+  if (flags.state && light.length) sheets.push({ kind: "sheet", name: "states", title: "Picked states", query: { state: light.map((state) => state.id) }, states: light })
+  else if (flags.tag && light.length)
+    sheets.push({
+      kind: "sheet",
+      name: `tag-${slug(flags.tag)}`,
+      title: `#${flags.tag}`,
+      query: (flags.feature ?? []).length ? { state: light.map((state) => state.id) } : { tag: flags.tag, nopages: "" },
+      states: light,
+    })
   else {
     const byFeature = new Map()
     for (const state of light) byFeature.set(state.feature, [...(byFeature.get(state.feature) ?? []), state])
-    for (const [feature, list] of byFeature) {
-      const only = flags.state ? list.map((state) => state.id) : undefined
-      sheets.push({
-        kind: "sheet",
-        name: slug(feature),
-        title: feature,
-        query: only?.length === 1 ? { state: only[0] } : { feature: slug(feature), nopages: "" },
-        states: list,
-      })
-    }
+    for (const [feature, list] of byFeature) sheets.push({ kind: "sheet", name: slug(feature), title: feature, query: { feature: slug(feature), nopages: "" }, states: list })
   }
   const byEntry = new Map()
   for (const state of heavy) byEntry.set(state.entry.id, [...(byEntry.get(state.entry.id) ?? []), state])
@@ -166,7 +171,8 @@ function sheetsFor(states) {
 }
 
 function sheetUrl(base, query, theme, widths) {
-  const params = new URLSearchParams({ sheet: "", ...query })
+  const params = new URLSearchParams({ sheet: "" })
+  for (const [name, value] of Object.entries(query)) for (const one of [value].flat()) params.append(name, one)
   if (widths) params.set("w", widths.join(","))
   if (theme) params.set("theme", theme)
   if (flags.layers) params.set("layers", "")
@@ -179,6 +185,9 @@ async function newPage(browser, width) {
   return page
 }
 
+/** How long a sheet may take before its unsettled frames are reported failed: generous, but never forever. */
+const sheetDeadline = (sheet) => 60_000 + sheet.states.length * (sheet.kind === "page" ? 30_000 : 2_000)
+
 async function drawSheet(browser, url, sheet, theme, widths) {
   const shownWidths = widths ?? [...new Set(sheet.states.flatMap((state) => state.widths))]
   const page = await newPage(browser, shownWidths.reduce((sum, width) => sum + width, 0) + 24 * shownWidths.length + 64)
@@ -187,7 +196,8 @@ async function drawSheet(browser, url, sheet, theme, widths) {
   const started = clock()
   await page.goto(sheetUrl(url, sheet.query, theme, widths))
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
-  const frames = await page.evaluate(() => window.__lightbox.settled())
+  const frames = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
+  errors.push(...(await page.evaluate(() => window.__lightbox.errors())))
   return { page, frames, ms: clock() - started, errors }
 }
 
@@ -215,7 +225,8 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   const started = clock()
   await page.goto(sheetUrl(url, { state: last.id, pages: "1" }, theme, [width]))
   await page.waitForFunction(() => window.__lightbox, undefined, { timeout: 120_000 })
-  const [settled] = await page.evaluate(() => window.__lightbox.settled())
+  const [settled] = await page.evaluate((deadline) => window.__lightbox.settled(deadline), sheetDeadline(sheet))
+  errors.push(...(await page.evaluate(() => window.__lightbox.errors())))
   if (!last.entry || last.entry.kind !== "flow") shots.set(0, await page.locator("[data-lightbox-canvas]").first().screenshot())
   const failed = settled?.status.kind === "failed" ? settled.status : undefined
   const firstMissing = sheet.states.findIndex((state) => !shots.has(state.step ?? 0))
@@ -262,7 +273,7 @@ async function stripImage(browser, sheet, frames, path) {
 async function drawEverything(browser, url, sheets, theme, widths, onDone) {
   const jobs = [...sheets]
   const results = []
-  const heavyJobs = Math.max(1, Math.floor(Number(flags.jobs) / 2))
+  const heavyJobs = Math.max(1, Math.floor(jobCount / 2))
   let heavyRunning = 0
   const worker = async () => {
     for (let sheet = jobs.shift(); sheet; sheet = jobs.shift()) {
@@ -277,7 +288,7 @@ async function drawEverything(browser, url, sheets, theme, widths, onDone) {
       } else results.push(await onDone(sheet, await drawSheet(browser, url, sheet, theme, widths)))
     }
   }
-  await Promise.all(Array.from({ length: Math.max(1, Number(flags.jobs)) }, worker))
+  await Promise.all(Array.from({ length: jobCount }, worker))
   return results
 }
 
@@ -363,7 +374,7 @@ async function shoot(browser, server, index, total) {
         await drawn.page.close()
       }
       const failed = drawn.frames.filter((frame) => frame.status.kind === "failed")
-      failedFrames += failed.length
+      failedFrames += failed.length + (drawn.errors.length > 0 && failed.length === 0 ? 1 : 0)
       shots += drawn.frames.length
       layerIssues += drawn.frames.reduce((sum, frame) => sum + (frame.layers?.issues.length ?? 0), 0)
       say(`  ${failed.length ? "✗" : "✓"} ${sheet.title}${theme ? ` (${theme})` : ""}  ${drawn.frames.length} frames  ${seconds(drawn.ms)}  → ${image}`)

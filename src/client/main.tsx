@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react"
+import { Component, StrictMode, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import type { Setup } from "../index"
 import { CoverageView } from "./coverage-view"
@@ -18,7 +18,8 @@ type Sources = Record<string, () => Promise<string>>
 
 interface Registry {
   list: () => Listed[]
-  settled: () => Promise<Settled[]>
+  /** Every frame's result once none is pending; frames still pending after `deadline` ms are reported failed. */
+  settled: (deadline?: number) => Promise<Settled[]>
   errors: () => string[]
   coverage: () => ReturnType<typeof coverage>
   /** Every component the app's source declares, read from the plugin's `components` globs. */
@@ -29,6 +30,15 @@ declare global {
   interface Window {
     __lightbox?: Registry
   }
+}
+
+/** A state is drawn in the app's own type, colour and colour scheme, not the gallery's: the body's, read again whenever the theme changes. */
+function adoptAppStyle() {
+  const body = getComputedStyle(document.body)
+  const root = document.documentElement.style
+  root.setProperty("--lb-app-font", body.font)
+  root.setProperty("--lb-app-color", body.color)
+  root.setProperty("--lb-app-scheme", body.colorScheme || "normal")
 }
 
 export async function mount({ files, setup, sources = {} }: { files: Files; setup: Setup; sources?: Sources }) {
@@ -55,14 +65,29 @@ export async function mount({ files, setup, sources = {} }: { files: Files; setu
     components: () => (declared ??= componentInventory(sources)),
     settled: allSettled,
   }
-  // A state is drawn in the app's own type, not the gallery's: the body's font, read before the gallery styles anything inside it.
-  document.documentElement.style.setProperty("--lb-app-font", getComputedStyle(document.body).font)
+  adoptAppStyle()
   const root = document.getElementById("lightbox-root")!
   createRoot(root).render(
     <StrictMode>
-      <App features={features} setup={setup} errors={errors} loadMs={Math.round(performance.now() - started)} />
+      <RootBoundary errors={errors}>
+        <App features={features} setup={setup} errors={errors} loadMs={Math.round(performance.now() - started)} />
+      </RootBoundary>
     </StrictMode>,
   )
+}
+
+/** A crash outside any frame is the gallery's own: recorded in `errors()` for the CLI and shown, rather than a blank page. */
+class RootBoundary extends Component<{ errors: string[]; children: ReactNode }, { message?: string }> {
+  state: { message?: string } = {}
+  static getDerivedStateFromError(error: unknown) {
+    return { message: error instanceof Error ? error.message : String(error) }
+  }
+  componentDidCatch(error: unknown) {
+    this.props.errors.push(`Gallery crashed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+  }
+  render() {
+    return this.state.message ? <pre className="lb-crash">Lightbox crashed: {this.state.message}</pre> : this.props.children
+  }
 }
 
 function App({ features, setup, errors, loadMs }: { features: readonly Loaded[]; setup: Setup; errors: readonly string[]; loadMs: number }) {
@@ -71,6 +96,7 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
   const theme = shown.theme ?? themes[0]?.name ?? "default"
   useEffect(() => {
     themes.find((each) => each.name === theme)?.apply(document)
+    adoptAppStyle()
   }, [theme, themes])
   useEffect(() => {
     const back = () => setShown(readLocation())
@@ -122,9 +148,9 @@ function App({ features, setup, errors, loadMs }: { features: readonly Loaded[];
           ) : route.view === "state" && feature && state ? (
             <Live key={`${route.state}@${theme}`} feature={feature} state={state} setup={setup} theme={theme} go={go} />
           ) : route.view === "tag" ? (
-            <TagRows key={`tag:${route.tag}@${theme}`} tag={route.tag} features={features} setup={setup} theme={theme} widths={shown.widths} layers={shown.layers} go={go} />
+            <TagRows key={`tag:${route.tag}@${theme}@${shown.layers}`} tag={route.tag} features={features} setup={setup} theme={theme} widths={shown.widths} layers={shown.layers} go={go} />
           ) : feature ? (
-            <Entries key={`${feature.id}@${theme}`} feature={feature} setup={setup} theme={theme} widths={shown.widths} layers={shown.layers} loadMs={loadMs} go={go} />
+            <Entries key={`${feature.id}@${theme}@${shown.layers}`} feature={feature} setup={setup} theme={theme} widths={shown.widths} layers={shown.layers} loadMs={loadMs} go={go} />
           ) : null}
         </main>
       </div>

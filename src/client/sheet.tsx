@@ -1,18 +1,17 @@
-import { useState } from "react"
 import type { Setup } from "../index"
 import { EntryRow } from "./entries"
 import { Frame } from "./frame"
 import type { Entry, Loaded, LoadedState } from "./model"
 import type { Route } from "./route"
-import { expectFrames, noteSettled } from "./settled"
 
 const statesOf = (entry: Entry): readonly LoadedState[] =>
   entry.kind === "state" ? [entry.state] : entry.kind === "flow" ? entry.steps : entry.kind === "matrix" ? entry.cells : []
 
 /**
  * Every matching entry on one plain page, for `lightbox shoot` to capture as
- * one image. Nothing is lazy: every frame draws, and `settled()` waits for
- * them all. `?state=` draws one frame alone; `?entry=` one flow or matrix.
+ * one image. Nothing is lazy: every frame draws and registers itself, and
+ * `settled()` waits for them all. `?state=` (repeatable) draws those frames
+ * alone; `?entry=` one flow or matrix.
  */
 export function Sheet({
   features,
@@ -29,9 +28,8 @@ export function Sheet({
   theme: string
   layers: boolean
 }) {
-  const alone = route.state
-    ? features.flatMap((feature) => feature.states.filter((state) => state.id === route.state).map((state) => ({ feature, state })))[0]
-    : undefined
+  const picked = route.states ?? (route.state ? [route.state] : [])
+  const alone = features.flatMap((feature) => feature.states.filter((state) => picked.includes(state.id)).map((state) => ({ feature, state })))
   const rows = features.flatMap((feature) =>
     feature.entries
       .filter(
@@ -43,20 +41,16 @@ export function Sheet({
       )
       .map((entry) => ({ feature, entry })),
   )
-  const framesOf = (state: LoadedState, matrixOrFlow: boolean) =>
-    matrixOrFlow ? 1 : (widths ? state.widths.filter((width) => widths.includes(width)) : state.widths).length || 1
-  const total = alone
-    ? (widths ?? alone.state.widths).length
-    : rows.reduce((sum, { entry }) => sum + statesOf(entry).reduce((count, state) => count + framesOf(state, entry.kind !== "state"), 0), 0)
-  useState(() => expectFrames(total))
   const title = route.tag ? `#${route.tag}` : route.feature ? (rows[0]?.feature.feature.title ?? route.feature) : "All states"
-  const shared = { setup, theme, widths, layers, go: () => {}, lazy: false, note: noteSettled }
-  if (alone)
+  const shared = { setup, theme, widths, layers, go: () => {}, lazy: false, note: () => {} }
+  if (picked.length > 0)
     return (
       <div className="lb-sheet lb-sheet-alone" data-lightbox-sheet>
-        {(widths ?? alone.state.widths).map((width) => (
-          <Frame key={width} state={alone.state} feature={alone.feature.feature} setup={setup} width={width} theme={theme} layers={layers} caption={null} onSettled={noteSettled} />
-        ))}
+        {alone.flatMap(({ feature, state }) =>
+          (widths ?? state.widths).map((width) => (
+            <Frame key={`${state.id}@${width}`} state={state} feature={feature.feature} setup={setup} width={width} theme={theme} layers={layers} caption={null} />
+          )),
+        )}
       </div>
     )
   return (

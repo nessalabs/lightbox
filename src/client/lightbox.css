@@ -470,6 +470,8 @@ html.lb-sheet-mode #lightbox-root {
   isolation: isolate;
   contain: layout paint;
   font: var(--lb-app-font, inherit);
+  color: var(--lb-app-color, inherit);
+  color-scheme: var(--lb-app-scheme, normal);
   letter-spacing: normal;
   -webkit-font-smoothing: auto;
 }
@@ -1010,4 +1012,26 @@ html.lb-sheet-mode #lightbox-root {
   .lb-app button:not(.lb-canvas *) {
     transition: none;
   }
+}
+
+.lb-canvas-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lb-waiting {
+  max-width: 24ch;
+  text-align: center;
+  font: 12px/1.4 Inter, ui-sans-serif, system-ui, sans-serif;
+  color: var(--lb-muted);
+}
+
+.lb-crash {
+  margin: 24px;
+  padding: 16px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  white-space: pre-wrap;
 }

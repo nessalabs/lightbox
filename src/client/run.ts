@@ -8,9 +8,9 @@
  *      └──────error───────┴──────error───▶ failed
  *
  * `gone` (the frame was unmounted) absorbs everything after it. `drawn` and
- * `failed` are final. Each run of the frame's effect is a new version
- * (`restart`): React may start the effect twice, and the first run's late
- * results carry the old version and are dropped. The properties are checked
+ * `failed` are final. A run of the frame's effect that follows a `gone` is a
+ * new version (`restart`): React may start an effect again after cleaning it
+ * up, and the old run's late results carry the old version and are dropped. The properties are checked
  * exhaustively over every event sequence in test/run.test.mjs.
  */
 export type Phase =

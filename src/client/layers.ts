@@ -210,6 +210,7 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     const box = layer.box
     const over = Math.max(-box.x, -box.y, box.x + box.width - pageLayer.box.width, box.y + box.height - pageLayer.box.height)
     const shown = overlap(box, pageLayer.box) > 0
+    if (layer.decorative) continue
     if (layer.kind !== "fixed" && shown && over > 1)
       issues.push({ kind: "spills", layer: layer.name, said: `${layer.name} reaches ${Math.round(over)} px past the edge` })
     if (!layer.opaque && !layer.decorative && layer.kind !== "tooltip" && layer.kind !== "raised") {
@@ -227,7 +228,7 @@ export function readLayers(root: HTMLElement, rules: LayerRules = {}): Layers {
     for (let j = 1; j < i; j++) {
       const other = found[j - 1]
       const self = found[i - 1]
-      if (other.top !== self.top || other.element.contains(self.element) || self.element.contains(other.element)) continue
+      if (layers[j].decorative || other.top !== self.top || other.element.contains(self.element) || self.element.contains(other.element)) continue
       const same = other.order.length > 0 && other.order.length === self.order.length && other.order.every((z, k) => z === self.order[k])
       if (same && overlap(layers[j].box, box) > 0)
         issues.push({ kind: "tie", layer: layer.name, said: `${layer.name} and ${layers[j].name} share z-index ${self.order.join(".")}; document order decides which is on top` })

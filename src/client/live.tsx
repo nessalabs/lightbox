@@ -5,7 +5,6 @@ import { Frame, type Settled } from "./frame"
 import { layerChange, readLayers, type Layer, type Layers } from "./layers"
 import { defaultWidths, type Loaded, type LoadedState } from "./model"
 import type { Shown } from "./route"
-import { expectFrames, noteSettled } from "./settled"
 
 type Go = (next: Partial<Shown>) => void
 
@@ -25,9 +24,11 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
   const [lit, setLit] = useState<number>()
   const [exploded, setExploded] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const stopComparing = useRef<(() => void) | null>(null)
+  useEffect(() => () => stopComparing.current?.(), [])
   const root = useRef<HTMLElement | null>(null)
   const stage = useRef<HTMLDivElement>(null)
-  useState(() => expectFrames(1))
   const family = siblings(feature, state)
   const at = family.indexOf(state)
   const step = state.part?.kind === "step" ? state.part : undefined
@@ -109,7 +110,6 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
               layers
               onRoot={(element) => (root.current = element)}
               onSettled={(settled) => {
-                noteSettled(settled)
                 setResult(settled)
                 setLayers(settled.layers)
               }}
@@ -152,8 +152,20 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
                   ))}
                 </p>
               ) : (
-                <button type="button" className="lb-chip" onClick={() => void readBefore(family[at - 1], feature, setup, theme, width).then(setBefore)}>
-                  Compare layers with step {at}
+                <button
+                  type="button"
+                  className="lb-chip"
+                  disabled={comparing}
+                  onClick={() => {
+                    setComparing(true)
+                    stopComparing.current = readBefore(family[at - 1], feature, setup, theme, width, (layers) => {
+                      stopComparing.current = null
+                      setComparing(false)
+                      setBefore(layers)
+                    })
+                  }}
+                >
+                  {comparing ? `Drawing step ${at}…` : `Compare layers with step ${at}`}
                 </button>
               )}
             </section>
@@ -270,26 +282,42 @@ export function Live({ feature, state, setup, theme, go }: { feature: Loaded; st
 }
 
 /**
- * The step before, drawn once off screen to read its layers, then let go.
- * Only on request: a page step boots a whole page.
+ * The step before, drawn once out of view to read its layers, then let go.
+ * Only on request, since a page step boots a whole page. Hidden with opacity,
+ * not visibility, which would hide every layer from the reading. Returns a stop
+ * that lets it go early.
  */
-function readBefore(state: LoadedState, feature: Loaded, setup: Setup, theme: string, width: number): Promise<Layers | undefined> {
-  return new Promise((resolve) => {
-        const host = document.createElement("div")
-        host.style.cssText = "position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none"
-        document.body.append(host)
-        const mounted = createRoot(host)
-        const done = (layers?: Layers) => {
-          queueMicrotask(() => {
-            mounted.unmount()
-            host.remove()
-          })
-          resolve(layers)
-        }
-        mounted.render(
-          <Frame state={state} feature={feature.feature} setup={setup} width={width} theme={theme} layers caption={null} onSettled={(settled) => done(settled.layers)} />,
-        )
-  })
+function readBefore(state: LoadedState, feature: Loaded, setup: Setup, theme: string, width: number, done: (layers?: Layers) => void): () => void {
+  const host = document.createElement("div")
+  host.style.cssText = "position:fixed;left:-20000px;top:0;opacity:0;pointer-events:none;contain:layout paint"
+  document.body.append(host)
+  const mounted = createRoot(host)
+  let open = true
+  const stop = () => {
+    if (!open) return
+    open = false
+    queueMicrotask(() => {
+      mounted.unmount()
+      host.remove()
+    })
+  }
+  mounted.render(
+    <Frame
+      state={state}
+      feature={feature.feature}
+      setup={setup}
+      width={width}
+      theme={theme}
+      layers
+      caption={null}
+      onSettled={(settled) => {
+        if (!open) return
+        stop()
+        done(settled.layers)
+      }}
+    />,
+  )
+  return stop
 }
 
 function Outline({ layer, root, stage }: { layer?: Layer; root: HTMLElement | null; stage: HTMLElement | null }) {

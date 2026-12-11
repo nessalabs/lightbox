@@ -3,7 +3,7 @@ export type Route =
   | { readonly view: "tag"; readonly tag: string }
   | { readonly view: "state"; readonly state: string }
   | { readonly view: "coverage" }
-  | { readonly view: "sheet"; readonly feature?: string; readonly tag?: string; readonly state?: string; readonly entry?: string; readonly nopages?: boolean }
+  | { readonly view: "sheet"; readonly feature?: string; readonly tag?: string; readonly state?: string; readonly states?: readonly string[]; readonly entry?: string; readonly nopages?: boolean }
 
 export interface Shown {
   readonly route: Route
@@ -16,7 +16,7 @@ export interface Shown {
 
 export function readLocation(): Shown {
   const params = new URLSearchParams(location.search)
-  const widths = params.get("w")?.split(",").map(Number).filter((n) => n > 0)
+  const widths = [...new Set(params.get("w")?.split(",").map(Number).filter((n) => n > 0))]
   const theme = params.get("theme") ?? undefined
   const query = params.get("q") ?? ""
   const feature = params.get("feature") ?? undefined
@@ -24,7 +24,7 @@ export function readLocation(): Shown {
   const state = params.get("state") ?? undefined
   const entry = params.get("entry") ?? undefined
   const route: Route = params.has("sheet")
-    ? { view: "sheet", feature, tag, state, entry, nopages: params.has("nopages") }
+    ? { view: "sheet", feature, tag, state, states: params.getAll("state"), entry, nopages: params.has("nopages") }
     : params.has("coverage")
       ? { view: "coverage" }
       : state
