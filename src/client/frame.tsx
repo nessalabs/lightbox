@@ -114,7 +114,7 @@ const loaded = (frame: HTMLIFrameElement) =>
   })
 
 /** Where a page frame's helpers look once it has loaded and shows what it waits for. */
-async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeout: number): Promise<HTMLElement> {
+async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeout: number, alive: () => boolean): Promise<HTMLElement> {
   const frame = canvas.querySelector<HTMLIFrameElement>("iframe[data-lightbox-page]")
   if (!frame) return canvas
   await loaded(frame)
@@ -124,6 +124,7 @@ async function pageRoot(canvas: HTMLElement, setup: Setup, theme: string, timeou
   const ready = frame.dataset.lightboxReady
   const deadline = performance.now() + timeout
   while (ready ? !document.querySelector(ready) : document.body.childElementCount === 0) {
+    if (!alive()) return canvas
     if (performance.now() > deadline) throw new Error(`${frame.src} never showed ${ready ?? "anything"}`)
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
@@ -239,6 +240,8 @@ function Drawn(props: FrameProps) {
   const rootRef = useRef<HTMLElement | null>(null)
   /** A render error belongs to the mount, not to one run of the effect: a run started after it hears it too. */
   const renderError = useRef<string | null>(null)
+  /** What this mount last reported, so a crash after it settled can still fail it. */
+  const reported = useRef<Settled | null>(null)
   const elapsed = () => Math.round(performance.now() - begun.current)
 
   type Heard = RunEvent extends infer Each ? (Each extends RunEvent ? Omit<Each, "version"> : never) : never
@@ -262,6 +265,7 @@ function Drawn(props: FrameProps) {
         components: element ? componentsUnder(element, setup.ignoreComponents) : [],
         layers: now.layers && root ? readLayers(root, setup.layers) : undefined,
       }
+      reported.current = settled
       settle(handle, settled)
       now.onSettled?.(settled)
     }
@@ -287,7 +291,7 @@ function Drawn(props: FrameProps) {
         await frames(2)
         const element = canvas.current
         if (!element || !mine()) return
-        const root = await pageRoot(element, setup, theme, timeout)
+        const root = await pageRoot(element, setup, theme, timeout, mine)
         if (!mine()) return
         rootRef.current = root
         latest.current.onRoot?.(root)
@@ -363,6 +367,18 @@ function Drawn(props: FrameProps) {
     <Boundary
       onError={(error) => {
         renderError.current = messageOf(error)
+        const was = run.current
+        if (isFinal(was.phase) && !was.gone && was.phase.kind === "drawn" && reported.current) {
+          // The state broke after it was drawn (a timer, a late effect): what it
+          // reported no longer holds, so the same handle is reported again, failed.
+          const failed = { kind: "failed" as const, ms: elapsed(), message: `After drawing: ${renderError.current}` }
+          run.current = { ...was, phase: failed }
+          setPhase(failed)
+          reported.current = { ...reported.current, status: failed }
+          settle(handle, reported.current)
+          latest.current.onSettled?.(reported.current)
+          return
+        }
         hear({ kind: "error", ms: elapsed(), message: renderError.current })
       }}
     >

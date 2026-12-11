@@ -206,6 +206,15 @@ function withMissing(sheet, settled, theme) {
   return [...settled, ...missing]
 }
 
+/** A frame's picture, or nothing when it has none to give (empty, gone): a capture never stops the run. */
+async function capture(locator) {
+  try {
+    return await locator.screenshot({ timeout: 5000 })
+  } catch {
+    return undefined
+  }
+}
+
 /** The gallery's own crashes on this page: its errors past the load errors every page repeats. */
 async function sheetCrashes(page) {
   return page.evaluate(() => window.__lightbox.errors().filter((error) => error.startsWith("Gallery crashed")))
@@ -241,8 +250,8 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   const shots = new Map()
   const stepLayers = new Map()
   await page.exposeFunction("__lightboxShoot", async (step, layers) => {
-    const canvas = page.locator("[data-lightbox-canvas]").first()
-    shots.set(step, await canvas.screenshot())
+    const shot = await capture(page.locator("[data-lightbox-canvas]").first())
+    if (shot) shots.set(step, shot)
     if (layers) stepLayers.set(step, layers)
   })
   await page.addInitScript(() => {
@@ -262,7 +271,10 @@ async function drawPageEntry(browser, url, sheet, theme, widths) {
   }
   const crashes = await sheetCrashes(page)
   const canvases = page.locator("[data-lightbox-canvas]")
-  if (found && last.entry.kind !== "flow" && (await canvases.count()) > 0) shots.set(0, await canvases.first().screenshot())
+  if (found?.status.kind === "drawn" && last.entry.kind !== "flow" && (await canvases.count()) > 0) {
+    const shot = await capture(canvases.first())
+    if (shot) shots.set(0, shot)
+  }
   const failed = settled?.status.kind === "failed" ? settled.status : undefined
   const firstMissing = sheet.states.findIndex((state) => !shots.has(state.step ?? 0))
   const failedAt = failed ? (firstMissing === -1 ? sheet.states.length - 1 : firstMissing) : -1
@@ -401,10 +413,12 @@ async function shoot(browser, server, index, total) {
         await drawn.page.screenshot({ path: image, fullPage: true })
         if (flags.each)
           for (const frame of drawn.frames) {
-            if (frame.missing) continue
+            if (frame.status.kind !== "drawn") continue
             const file = join(flags.out, sheet.name, `${frame.id.split("--").at(-1)}@${frame.width}${suffix}.png`)
             await mkdir(join(flags.out, sheet.name), { recursive: true })
-            await drawn.page.locator(`[data-lightbox-frame="${frame.id}"][data-lightbox-width="${frame.width}"] [data-lightbox-canvas]`).screenshot({ path: file })
+            const shot = await capture(drawn.page.locator(`[data-lightbox-frame="${frame.id}"][data-lightbox-width="${frame.width}"] [data-lightbox-canvas]`).first())
+            if (!shot) continue
+            await writeFile(file, shot)
             images.set(`${frame.id}@${frame.width}`, file)
           }
         await drawn.page.close()
